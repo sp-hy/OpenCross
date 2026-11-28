@@ -333,7 +333,14 @@ void BattleView::tick() {
     pop.age_prev = pop.age;
     pop.age += 1.0f;
   }
-  std::erase_if(pops_, [](const Pop& pop) { return pop.age > static_cast<float>(pop.end); });
+  std::erase_if(pops_, [this](const Pop& pop) {
+    const bool over = pop.age > static_cast<float>(pop.end);
+    if (over && pop.kind == 4 && pop.slot >= 0) label_used_[static_cast<size_t>(pop.slot)] = false;
+    return over;
+  });
+  float_pending_tick();
+  for (FloatLabel& label : float_labels_) label.age += 1.0f;
+  std::erase_if(float_labels_, [](const FloatLabel& label) { return label.age > kFloatTicks; });
   pop_rects_.tick();
   if (finish_ != Finish::None) tick_finish();
 }

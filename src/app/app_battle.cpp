@@ -18,6 +18,7 @@
 #include "core/log.h"
 #include "game/game_session.h"
 #include "platform/keymap.h"
+#include "platform/paths.h"
 
 namespace oc::app {
 
@@ -97,6 +98,18 @@ FieldBattleArgs App::make_field_battle_args(const game::FieldWorld::BattleReques
         for (const battle::PartyMember& member : bopt.bench)
           if (gstate.available(member.char_id)) bopt.swap_reserve.push_back(member.char_id);
       }
+    }
+    // The Floating text addon: where each kind of floating text shows, and the labels' colours. Its labels are baked from RDE's fonts:
+    // off when played from the discs.
+    if (features.enabled(features::kFloatingText) && !platform::disc_mode()) {
+      for (size_t kind = 0; kind < bopt.float_text.size(); ++kind)
+        bopt.float_text[kind] = static_cast<u8>(features.value(features::kFloatingText, game::bfloat::kKindKeys[kind]));
+      bopt.hide_status_messages = features.value(features::kFloatingText, "HideStatusMessages") != 0;
+      bopt.hide_steal_messages = features.value(features::kFloatingText, "HideStealMessages") != 0;
+      bopt.hide_seal_messages = features.value(features::kFloatingText, "HideSealMessages") != 0;
+      bopt.hide_guard_messages = features.value(features::kFloatingText, "HideGuardMessages") != 0;
+      for (size_t tone = 0; tone < bopt.float_tones.size(); ++tone)
+        bopt.float_tones[tone] = game::bfloat::swap_rb(static_cast<u32>(features.value(features::kFloatingText, game::bfloat::kToneKeys[tone])));
     }
     if (battle_args.scene == 0x1DD) {
       bopt.duel_names = game::duel_names(gstate, names);

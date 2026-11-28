@@ -243,6 +243,23 @@ struct TrapHud {
   bool operator==(const TrapHud&) const = default;
 };
 
+// Something the rules did to a unit that the game itself shows no text for: the Floating text addon floats a label for it. Recorded only with
+// BattleOptions::text_events, on the ActionEvent it came with (ActionEvent::texts).
+struct TextEvent {
+  // Applied / Resisted / Immune / Cured / Ended: the status `set` (0 lo, 1 hi) and `bit`; a stat status (hi bits 6..11) carries the stat's
+  // percent in `value` (above 100 = raised). Immune with bit -1: the unit takes no status at all. Tick: `value` = the HP a status step
+  // gave (negative: took). Stamina / Gauge: `value` = the change. Counter: the unit answers an attack.
+  enum class Kind { Applied, Resisted, Immune, Cured, Ended, Tick, Stamina, Gauge, Counter } kind = Kind::Applied;
+  int unit = -1;
+  int set = 0, bit = -1;
+  int value = 0;
+  // Shown once the action is over (a status step, a timer that ran out), not with the event's hit.
+  bool after = false;
+  // Applied / Resisted: the target is weak to the status (its roll chance was doubled).
+  bool weak = false;
+  bool operator==(const TextEvent&) const = default;
+};
+
 // One resolved effect on one target, in the order the rules produced it (the presentation replays them).
 // `action` numbers the player command / enemy turn they belong to; hit_index counts the events of one actor inside one action.
 struct ActionEvent {
@@ -323,6 +340,10 @@ struct ActionEvent {
   int script_seq = -1;
   // A monster cast's caster-group list, unit numbers, 0xFF = none.
   std::array<u8, 6> group{0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+  // An element's damage against the target's innate colour: 1 = the element's colour is its opposite, -1 = its own, 0 = neither or no damage.
+  int affinity = 0;
+  // BattleOptions::text_events: what else the rules did while this event resolved, and (TextEvent::after) once its action was over.
+  std::vector<TextEvent> texts;
 };
 
 // Result code: 0 victory, 1 wiped, 2 fled, 3+ forced by a battle script (op 83; Battle::result_code()). A versus battle reads from side
@@ -553,6 +574,8 @@ struct BattleOptions {
   // ditem (null: ditem), and per enemy group of the scene (0..2) the tuning of an encounter group it moved to another area.
   std::shared_ptr<const std::vector<data::DropRow>> drops;
   std::array<EnemyTuning, 3> enemy_tuning{};
+  // The Floating text addon: the rules record a TextEvent for what they do without a text of the game's own. Off, nothing is recorded.
+  bool text_events = false;
 };
 
 // The knocked-out units when a hit pass starts, as masks of unit slots: `again` = the roster's ones (the party, an enemy whose scripted
@@ -702,6 +725,8 @@ class Battle {
     return out;
   }
   const std::vector<ActionEvent>& events() const { return events_; }
+  // The TextEvents of an action that left no ActionEvent to carry them.
+  std::vector<TextEvent> take_stray_texts() { return std::exchange(stray_texts_, {}); }
   // Diagnostics: stubbed / unimplemented rule paths that were hit, key -> count (e.g. "element mode 32", "pac field read 6004").
   const std::map<std::string, int>& stub_hits() const { return stubs_; }
   void note_stub(const std::string& key) { ++stubs_[key]; }
@@ -860,6 +885,7 @@ class Battle {
   // The turn of a unit the scheduler found ready (an enemy, a confused PC, a PC's script slot 2), then the reactions.
   void run_scheduled_turn(int actor);
   void begin_action() {
+    attach_texts(true);
     ++action_id_;
     hit_counter_ = 0;
     trap_state_ = trap_hud().shown ? 1 : 0;
@@ -886,12 +912,25 @@ class Battle {
     event.ring = ring_;
     event.trap = {trap_state_ == 1 || trap_state_ == 3 || trap_state_ == 4, trap_[0], trap_[1]};
     event.trap_before = trap_before_;
+    event.texts = std::exchange(pending_texts_, {});
     if ((event.kind == ActionEvent::Kind::Weapon || event.kind == ActionEvent::Kind::Element) && event.target >= 0 && event.target < kUnits)
       units_[static_cast<size_t>(event.target)].result_code = event.code;
     // A weapon hit writes its code into the attacker's slot too.
     if (event.kind == ActionEvent::Kind::Weapon && event.actor >= 0 && event.actor < kUnits) units_[static_cast<size_t>(event.actor)].result_code = event.code;
     events_.push_back(event);
   }
+  // ---- TextEvents (BattleOptions::text_events)
+  // Records one for the next ActionEvent of the running action.
+  void note_text(TextEvent::Kind kind, int unit, int set = 0, int bit = -1, int value = 0);
+  // One Applied / Cured / Ended text per bit of `bits` (a stat status with its percent).
+  void note_status_texts(TextEvent::Kind kind, int unit, int set, u32 bits);
+  // A unit's stamina / level gauge changed from `before`.
+  void note_stamina(int unit, int before);
+  void note_gauge(int unit, int before);
+  // Hands the recorded texts to the running action's last ActionEvent (`after`: as texts of the action's end); without one they go to
+  // the stray list.
+  void attach_texts(bool after);
+  std::vector<TextEvent> pending_texts_, stray_texts_;
   WeaponIn weapon_in(const Unit& attacker, const Unit& target_unit, int mult, int strength) const;
   // The element's colour is sealed on the PC.
   bool colour_sealed(int pc, int id) const;

@@ -58,6 +58,9 @@ void test_table() {
   for (const features::Feature& feature : features::table()) {
     if (!feature.settings.empty() && feature.id != features::kRandomizer) CHECK(*feature.section && std::string(feature.settings[0].key) == "Enabled");
     CHECK(feature.player == !feature.settings.empty());
+    // A set of switches spans exactly its bits.
+    for (const features::Setting& setting : feature.settings)
+      CHECK(setting.bits.empty() || (setting.min == 0 && setting.max == (1 << setting.bits.size()) - 1));
   }
   // The tiers: party swap is the player's, the mod UI a mod's (named in Requires by its section).
   CHECK(features::find(features::table(), "PartySwap")->player && !features::find(features::table(), "ModUi")->player);
@@ -87,6 +90,10 @@ void test_resolve() {
   const features::Resolved player = features::resolve(mods, overrides, table);
   CHECK(!player.enabled(7) && player.value(7, "Reserve", table) == 4 && player.sources.at(7)[0] == "opencross.ini");
   CHECK(has_issue(player, "opencross.ini", "Gone.Enabled"));
+  // A value may be written in hex (0x), as colours are.
+  const std::vector<std::pair<std::string, std::string>> hex_override = {{"Swap.Reserve", "0x7"}};
+  const features::Resolved hex = features::resolve(mods, hex_override, table);
+  CHECK(hex.value(7, "Reserve", table) == 7 && hex.issues.size() == 3);
   const std::array<features::ModInput, 1> wild_mod = {{{"Wild", &wild}}};
   const features::Resolved clamped = features::resolve(wild_mod, {}, table);
   CHECK(clamped.value(7, "Reserve", table) == 9 && !clamped.enabled(7));

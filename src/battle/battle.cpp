@@ -1467,7 +1467,10 @@ void Battle::damage_unit(int actor, int target, int value, int code) {
     return;
   }
   target_unit.hp -= value;
-  if (target_unit.lo & st::kCursed) target_unit.stamina -= 10;
+  if (target_unit.lo & st::kCursed) {
+    target_unit.stamina -= 10;
+    note_text(TextEvent::Kind::Stamina, target, 0, -1, -10);
+  }
   if (target_unit.hp <= 0 && invincible(target)) target_unit.hp = 1;
   if (target_unit.hp <= 0) {
     if (target == actor) target_unit.hp = 1;
@@ -1543,11 +1546,54 @@ void Battle::run_reactions() {
     brain_.on_attacked(*this, unit, rng_, plan);
     if (plan.empty()) continue;
     begin_action();
+    note_text(TextEvent::Kind::Counter, unit);
     run_plan(unit, plan, false);
     check_end();
   }
   if (outcome_ == Outcome::Ongoing) brain_.idle_pass(*this, rng_);
   run_death_plans();
+}
+
+// ------------------------------------------------------------------------------------------------ text events
+void Battle::note_text(TextEvent::Kind kind, int unit, int set, int bit, int value) {
+  if (!opt_.text_events) return;
+  TextEvent text;
+  text.kind = kind;
+  text.unit = unit;
+  text.set = set;
+  text.bit = bit;
+  text.value = value;
+  pending_texts_.push_back(text);
+}
+
+void Battle::note_status_texts(TextEvent::Kind kind, int unit, int set, u32 bits) {
+  if (!opt_.text_events) return;
+  const Unit& target_unit = units_[static_cast<size_t>(unit)];
+  for (int bit = 0; bit < 32; ++bit) {
+    if (!(bits >> bit & 1u)) continue;
+    const bool stat = set == 1 && bit >= 6 && bit <= 11;
+    note_text(kind, unit, set, bit, stat ? target_unit.mod[static_cast<size_t>(bit - 6)] : 0);
+  }
+}
+
+void Battle::note_stamina(int unit, int before) {
+  const int now = units_[static_cast<size_t>(unit)].stamina;
+  if (now != before) note_text(TextEvent::Kind::Stamina, unit, 0, -1, now - before);
+}
+
+void Battle::note_gauge(int unit, int before) {
+  const int now = units_[static_cast<size_t>(unit)].gauge;
+  if (now != before) note_text(TextEvent::Kind::Gauge, unit, 0, -1, now - before);
+}
+
+void Battle::attach_texts(bool after) {
+  if (pending_texts_.empty()) return;
+  std::vector<TextEvent>& into = !events_.empty() && events_.back().action == action_id_ ? events_.back().texts : stray_texts_;
+  for (TextEvent& text : pending_texts_) {
+    text.after = after;
+    into.push_back(text);
+  }
+  pending_texts_.clear();
 }
 
 void Battle::set_status_bit(int target, int set, int bit) {
@@ -1567,6 +1613,7 @@ void Battle::thaw_on_action(int unit) {
   Unit& actor = units_[static_cast<size_t>(unit)];
   if (!actor.freeze_pending) return;
   actor.freeze_pending = false;
+  note_status_texts(TextEvent::Kind::Ended, unit, 0, actor.lo & 0x60000000u & ~actor.perm_lo);
   actor.lo &= ~0x60000000u;
   actor.timers.erase(29);
   actor.timers.erase(30);
@@ -1580,7 +1627,10 @@ void Battle::thaw_on_action(int unit) {
 // (lo bit 31 is the blue seal, not a kill).
 bool Battle::apply_status_bits(int target, u32 lo, u32 hi, int chance, u8 colour_bit) {
   Unit& target_unit = units_[static_cast<size_t>(target)];
-  if (target_unit.hi & st::kHiImmune) return false;
+  if (target_unit.hi & st::kHiImmune) {
+    if ((lo | hi) != 0 && target_unit.in_turn_order()) note_text(TextEvent::Kind::Immune, target);
+    return false;
+  }
   u32 hi_before = target_unit.hi;
   bool special = false;
   if (hi & 0xE0000000u) {
@@ -1602,14 +1652,33 @@ bool Battle::apply_status_bits(int target, u32 lo, u32 hi, int chance, u8 colour
     const u32 mask = set == 0 ? lo : hi;
     for (int bit = 0; bit < 32; ++bit) {
       if (!(mask >> bit & 1u) || !target_unit.in_turn_order()) continue;
-      if ((set == 0 ? target_unit.skip_lo : target_unit.skip_hi) >> bit & 1u) continue;
+      if ((set == 0 ? target_unit.skip_lo : target_unit.skip_hi) >> bit & 1u) {
+        note_text(TextEvent::Kind::Immune, target, set, bit);
+        continue;
+      }
       if (set == 0 && (1u << bit) == st::kKO && (invincible(target) || undying(target))) continue;
       const bool weak = ((set == 0 ? target_unit.weak_lo : target_unit.weak_hi) >> bit & 1u) != 0;
       const bool direct = special && set == 1 && (bit < 6 || bit > 28);
-      if (!direct && !status_roll(rng_, chance, weak)) continue;
+      const bool had = ((set == 0 ? target_unit.lo : hi_before) >> bit & 1u) != 0;
+      // A rolled status on a target weak to it: its texts say so.
+      auto mark_weak = [&] {
+        if (opt_.text_events && weak && !direct) pending_texts_.back().weak = true;
+      };
+      if (!direct && !status_roll(rng_, chance, weak)) {
+        if (!had) {
+          note_text(TextEvent::Kind::Resisted, target, set, bit);
+          mark_weak();
+        }
+        continue;
+      }
       any = true;
-      if ((set == 0 ? target_unit.lo : hi_before) >> bit & 1u) continue;
+      if (had) continue;
       set_status_bit(target, set, bit);
+      // A stat status is noted by the mode that sets its percent.
+      if (set == 0 || bit < 6 || bit > 11) {
+        note_text(TextEvent::Kind::Applied, target, set, bit);
+        mark_weak();
+      }
       say(std::format("  {} gains status {}:{:#x}", target_unit.name, set, 1u << bit));
     }
   }
@@ -1627,6 +1696,7 @@ bool Battle::force_status_bits(int target, u32 lo) {
   for (int bit = 0; bit < 32; ++bit) {
     if (!(lo >> bit & 1u) || !target_unit.in_turn_order() || (target_unit.lo >> bit & 1u) || (target_unit.skip_lo >> bit & 1u)) continue;
     set_status_bit(target, 0, bit);
+    note_text(TextEvent::Kind::Applied, target, 0, bit);
     any = true;
   }
   return any;
@@ -1720,6 +1790,7 @@ bool Battle::weapon_strike(int actor, int target, int strength, int aim, bool mi
   target_unit.lo &= ~woken;
   if (woken & st::kAsleep) target_unit.timers.erase(14);
   if (woken & st::kConfused) target_unit.timers.erase(20);
+  note_status_texts(TextEvent::Kind::Cured, target, 0, woken);
   const bool alive0 = target_unit.in_turn_order();
   const bool record_ko0 = target_unit.record_ko;
   damage_unit(actor, target, damage.value, damage.code);
@@ -1745,8 +1816,12 @@ void Battle::weapon_landed(int actor, int strength) {
   if (attacker.pc && !(attacker.lo & st::kConfused)) chain_hits_ += kChainAdd[static_cast<size_t>(strength)];
   // A party member's gauge fills (battle boost: to the top). The game moves the gauge only in the party's end-of-action step, so a
   // monster's hits never charge it.
-  if (player_unit(actor))
+  if (player_unit(actor)) {
+    const int gauge_before = attacker.gauge;
     attacker.gauge = cheats_.boost ? attacker.gauge_max : std::clamp(attacker.gauge + strength + 1, -1, attacker.gauge_max);
+    note_gauge(actor, gauge_before);
+    attach_texts(false);
+  }
 }
 
 void Battle::do_weapon_attack(int actor, int target, int strength) {
@@ -1933,6 +2008,8 @@ void Battle::do_element(int actor, int element_id, int row, int target, bool pus
   auto cure = [&]() {
     const u32 lo = element.status_lo() & ~target_unit.perm_lo;
     const u32 hi = element.status_hi() & st::kHiApplyMask & ~target_unit.perm_hi;
+    note_status_texts(TextEvent::Kind::Cured, target, 0, target_unit.lo & lo);
+    note_status_texts(TextEvent::Kind::Cured, target, 1, target_unit.hi & hi);
     target_unit.lo &= ~lo;
     target_unit.hi &= ~hi;
     for (auto it = target_unit.timers.begin(); it != target_unit.timers.end();) {
@@ -1946,6 +2023,7 @@ void Battle::do_element(int actor, int element_id, int row, int target, bool pus
     target_unit.lo &= ~woken;
     if (woken & st::kAsleep) target_unit.timers.erase(14);
     if (woken & st::kConfused) target_unit.timers.erase(20);
+    note_status_texts(TextEvent::Kind::Cured, target, 0, woken);
   };
   // Mode 30: message row (record +4) and the stolen word (record +0).
   int steal_msg = -1, steal_word = 0;
@@ -2234,8 +2312,10 @@ void Battle::do_element(int actor, int element_id, int row, int target, bool pus
       code_override = 0;
       break;
     }
-    case 49:  // the target's stamina := 70; in battle 0x1D8 a PC target's occupied slots lose their used bit
+    case 49: {  // the target's stamina := 70; in battle 0x1D8 a PC target's occupied slots lose their used bit
+      const int stamina_before = target_unit.stamina;
       target_unit.stamina = 70;
+      note_stamina(target, stamina_before);
       // The port compares the scene id.
       if (scene_ == 0x1D8 && target_unit.pc)
         for (size_t cell = 0; cell < data::kGridCells; ++cell)
@@ -2243,6 +2323,7 @@ void Battle::do_element(int actor, int element_id, int row, int target, bool pus
       say(std::format("{} uses {} on {}: stamina restored", caster.name, nm, target_unit.name));
       code_override = 0;
       break;
+    }
     case 31:  // no-op modes
     case 34:
     case 38:
@@ -2355,7 +2436,9 @@ void Battle::do_element(int actor, int element_id, int row, int target, bool pus
       // with chance +0x0C % (one rnd(0, 99) per cell, used or not).
       if (mode == 3 || mode == 14) {
         cure();
+        const int stamina_before = target_unit.stamina;
         target_unit.stamina = cap_stamina(target_unit.stamina + element.power() * 10);
+        note_stamina(target, stamina_before);
         for (size_t cell = 0; cell < data::kGridCells; ++cell)
           if (rng_.rnd(0, 99) < element.variance() && target_unit.used[cell]) target_unit.used[cell] = false;
       }
@@ -2407,6 +2490,7 @@ void Battle::do_element(int actor, int element_id, int row, int target, bool pus
           const u32 bits = (element.status_hi() & 0xFC0u) >> 6;
           for (int k = 0; k < 6; ++k)
             if (bits >> k & 1u) target_unit.mod[static_cast<size_t>(k)] = element.power();
+          note_status_texts(TextEvent::Kind::Applied, target, 1, target_unit.hi & (bits << 6));
         }
       }
       if (element.variance() != 0) {
@@ -2478,6 +2562,7 @@ void Battle::do_element(int actor, int element_id, int row, int target, bool pus
         target_unit.lo &= ~woken;
         if (woken & st::kAsleep) target_unit.timers.erase(14);
         if (woken & st::kConfused) target_unit.timers.erase(20);
+        note_status_texts(TextEvent::Kind::Cured, target, 0, woken);
       }
       // The target takes the plain sum. A weapon-immune target's result is a miss; its sum of -1 per hit is taken off its HP as damage
       // is, so from two hits on it gains a point per hit, past its max HP (a single -1 is the "no result" value and changes nothing).
@@ -2546,6 +2631,7 @@ void Battle::do_element(int actor, int element_id, int row, int target, bool pus
   if (mode == 39) ev.creature = creature_model_;
   ev.steal_msg = steal_msg;
   ev.steal_word = steal_word;
+  if (ev.code == 0 && ev.value > 0 && rolled_damage >= 0 && ct >= 0 && ct < 6 && ce >= 0) ev.affinity = kOpp[static_cast<size_t>(ct)] == ce ? 1 : ct == ce ? -1 : 0;
   ev.ring_repaint = ring_done;
   ev.seq_colour = seq_colour(element_id, caster_side);
   ev.colour_seq = brain_.colour_sequence();
@@ -2731,12 +2817,14 @@ void Battle::lower_pc_countdowns(int steps) {
 
 u32 Battle::post_action(int actor, int poison_step, int timer_steps) {
   ++actions_;
+  attach_texts(false);
   if (!player_unit(actor)) return 0;
   u32 poisoned_out = 0;
   // Every unit in the turn order steps, a frozen one included (its Frozen timer thaws it).
   for (int i = 0; i < kUnits; ++i) {
     Unit& unit = units_[static_cast<size_t>(i)];
     if (!unit.in_turn_order()) continue;
+    const int hp_before = unit.hp;
     if (unit.lo & st::kPoison) {
       unit.hp -= poison_step;
       // An enemy that lands on exactly 0 is left at 1; below 0 it stays negative and the next hit that lands kills it.
@@ -2748,10 +2836,12 @@ u32 Battle::post_action(int actor, int poison_step, int timer_steps) {
       }
     }
     if (unit.in_turn_order() && (unit.hi & st::kHiRegen)) unit.hp = std::min(unit.max_hp, unit.hp + poison_step);
+    if (unit.hp != hp_before) note_text(TextEvent::Kind::Tick, i, 0, -1, unit.hp - hp_before);
     for (auto it = unit.timers.begin(); it != unit.timers.end();) {
       it->second -= timer_steps;
       if (it->second <= 0) {
         const int set = it->first / 32, bit = it->first % 32;
+        if (set < 2) note_status_texts(TextEvent::Kind::Ended, i, set, (set == 0 ? unit.lo : unit.hi) & (1u << bit));
         (set == 0 ? unit.lo : unit.hi) &= ~(1u << bit);
         if (set == 1 && bit >= 6 && bit <= 11) unit.mod[static_cast<size_t>(bit - 6)] = 100;
         it = unit.timers.erase(it);
@@ -2761,6 +2851,7 @@ u32 Battle::post_action(int actor, int poison_step, int timer_steps) {
     }
   }
   if (poisoned_out && !events_.empty() && events_.back().action == action_id_) events_.back().poison_ko |= poisoned_out;
+  attach_texts(true);
   return poisoned_out;
 }
 
@@ -3210,7 +3301,9 @@ bool Battle::apply(const Command& cmd, std::string* why) {
       if (versus_ && id == kDopplegangElement && !fizzled_) form_owed_ = cmd.actor;
       if (!combo.element) {
         unit.stamina = cap_stamina(unit.stamina - stamina_cost(unit, kElementCost));
+        const int gauge_before = unit.gauge;
         if (!cheats_.free_elements) unit.gauge = std::max(-1, unit.gauge - (row + 1));
+        note_gauge(cmd.actor, gauge_before);
       } else {
         // Every casting PC pays the element's stamina. Caster entry k's gauge becomes PARTY SLOT k's gauge minus the caster's own cell
         // level, clamped to -1 .. slot k's top (entries in order, each reading the gauges as the earlier ones left them), so a caster that
@@ -3221,15 +3314,19 @@ bool Battle::apply(const Command& cmd, std::string* why) {
           caster.stamina = cap_stamina(caster.stamina - stamina_cost(caster, kElementCost));
           if (cheats_.free_elements) continue;
           const Unit& slot_unit = units_[static_cast<size_t>(side_first(own_side)) + k];
+          const int gauge_before = caster.gauge;
           caster.gauge = std::max(-1, std::min(slot_unit.gauge - (combo.cells[k] / data::kGridCols + 1), slot_unit.gauge_max));
+          note_gauge(combo.units[k], gauge_before);
         }
       }
       step_after_pc_action(cmd.actor, 1, false, casters | (player_unit(tgt) ? 1u << tgt : 0u));
       post_action(cmd.actor, 7, 1);
       break;
     }
-    case Command::Kind::Defend:
+    case Command::Kind::Defend: {
+      const int stamina_before = unit.stamina;
       unit.stamina = std::min(70, unit.stamina + 10);
+      note_stamina(cmd.actor, stamina_before);
       unit.guard = true;
       // A versus Defend ends the character's actions for this turn.
       if (versus_) done_[static_cast<size_t>(cmd.actor)] = true;
@@ -3252,6 +3349,7 @@ bool Battle::apply(const Command& cmd, std::string* why) {
         if (!versus_ && outcome_ == Outcome::Ongoing && std::none_of(units_.begin(), units_.begin() + kPcSlots, free_menu)) time_advance();
       }
       break;
+    }
     case Command::Kind::Run:
       say(std::format("{} flees", unit.name));
       {

@@ -6,12 +6,15 @@
 #include <functional>
 #include <limits>
 #include <string>
+#include <string_view>
 #include <utility>
 
+#include "core/features.h"
 #include "data/char_name.h"
 #include "battle/battle.h"
 #include "battle/pac_vm.h"
 #include "battle/versus.h"
+#include "game/battle/float_text.h"
 #include "game/game_session.h"
 #include "game/new_game.h"
 #include "ui/menu/game_state.h"
@@ -1188,6 +1191,133 @@ void test_purify_cures() {
   const u32 clean = battle.unit(2).lo;
   battle.do_element(0, 5, 0, 2);
   CHECK_EQ(battle.unit(2).lo, clean);
+}
+
+// BattleOptions::text_events: the statuses an action lands, fails to land, cures and lets run out, a stat change, the status step's HP and
+// the stamina and gauge changes are recorded on the action's events, and an element's damage carries its colour affinity; without the
+// option nothing is recorded.
+void test_text_events() {
+  using Kind = TextEvent::Kind;
+  data::GameTables tables = make_tables();
+  add_support_elements(tables);
+  // Element 7: DEF up to 125 % (mode 7, hi 0x100).
+  tables.elements.resize(8);
+  auto& def_up = tables.elements[7];
+  def_up.raw[4] = 0x40, def_up.raw[5] = 0x08, def_up.raw[6] = 1, def_up.raw[7] = 7, def_up.raw[8] = 125, def_up.raw[0xA] = 100, def_up.raw[0x1D] = 0x01;
+  ScriptedRng rng{Lo::Fallback::Lo};
+  NullBrain brain;
+  Battle battle{tables, rng, brain};
+  rng.push(0);
+  rng.push(100);
+  BattleOptions options;
+  options.text_events = true;
+  CHECK(battle.start({make_member(0, "A"), make_member(1, "B"), make_member(2, "C")}, 0, options));
+  auto has = [&](const TextEvent& wanted) {
+    const std::vector<TextEvent>& texts = battle.events().back().texts;
+    return std::find(texts.begin(), texts.end(), wanted) != texts.end();
+  };
+  auto count = [&]() { return battle.events().back().texts.size(); };
+
+  battle.do_element(0, 2, 0, 1);
+  CHECK(count() == 1 && has({Kind::Applied, 1, 0, 8, 0, false}));
+  // A status the target already has says nothing again.
+  battle.do_element(0, 2, 0, 1);
+  CHECK_EQ(count(), 0u);
+  tables.elements[2].raw[0xA] = 0;
+  battle.do_element(0, 2, 0, 2);
+  CHECK(count() == 1 && has({Kind::Resisted, 2, 0, 8, 0, false}));
+  // A failed roll on a target that already has the status is no "resisted" either.
+  battle.do_element(0, 2, 0, 1);
+  CHECK_EQ(count(), 0u);
+  tables.elements[2].raw[0xA] = 100;
+  battle.unit_mut(2).skip_lo |= st::kAfraid;
+  battle.do_element(0, 2, 0, 2);
+  CHECK(count() == 1 && has({Kind::Immune, 2, 0, 8, 0, false}));
+  // A target weak to the status: its texts say so, failed and landed alike.
+  battle.unit_mut(2).skip_lo &= ~st::kAfraid;
+  battle.unit_mut(2).weak_lo |= st::kAfraid;
+  tables.elements[2].raw[0xA] = 0;
+  battle.do_element(0, 2, 0, 2);
+  CHECK(count() == 1 && has({Kind::Resisted, 2, 0, 8, 0, false, true}));
+  tables.elements[2].raw[0xA] = 100;
+  battle.do_element(0, 2, 0, 2);
+  CHECK(count() == 1 && has({Kind::Applied, 2, 0, 8, 0, false, true}));
+  battle.unit_mut(2).lo &= ~st::kAfraid;
+  battle.unit_mut(2).weak_lo &= ~st::kAfraid;
+  battle.do_element(0, 5, 0, 1);
+  CHECK(count() == 1 && has({Kind::Cured, 1, 0, 8, 0, false}));
+
+  // The end of the action: the poison step, then the timer that ran out.
+  battle.do_element(0, 2, 0, 1);
+  battle.unit_mut(1).lo |= st::kPoison;
+  battle.post_action(0, 7, 100);
+  CHECK_EQ(count(), 3u);
+  CHECK(has({Kind::Applied, 1, 0, 8, 0, false}) && has({Kind::Tick, 1, 0, -1, -7, true}) && has({Kind::Ended, 1, 0, 8, 0, true}));
+  battle.unit_mut(1).lo &= ~st::kPoison;
+
+  battle.do_element(0, 7, 0, 1);
+  CHECK(count() == 1 && has({Kind::Applied, 1, 1, 8, 125, false}));
+  battle.post_action(0, 1, 1000);
+  CHECK(has({Kind::Ended, 1, 1, 8, 125, true}));
+  CHECK_EQ(battle.unit(1).mod[2], 100);
+
+  // A landed weak hit charges the gauge by 1; a cursed target loses 10 stamina with the damage.
+  battle.unit_mut(3).lo |= st::kCursed;
+  battle.do_weapon_attack(0, 3, 0);
+  CHECK(has({Kind::Gauge, 0, 0, -1, 1, false}) && has({Kind::Stamina, 3, 0, -1, -10, false}));
+  battle.unit_mut(3).lo &= ~st::kCursed;
+
+  // Aqua Beam is blue: on a blue target its own colour, on a red one the opposite.
+  battle.do_element(0, 1, 0, 3);
+  CHECK_EQ(battle.events().back().affinity, -1);
+  battle.unit_mut(3).innate = 0x20;
+  battle.do_element(0, 1, 0, 3);
+  CHECK_EQ(battle.events().back().affinity, 1);
+  CHECK(battle.take_stray_texts().empty());
+
+  Fixture plain;
+  plain.battle.do_element(0, 2, 0, 1);
+  plain.battle.unit_mut(1).lo |= st::kPoison;
+  plain.battle.post_action(0, 7, 100);
+  CHECK(plain.battle.events().back().texts.empty() && plain.battle.take_stray_texts().empty());
+}
+
+// Floating text leaves out the game's status message only where a label of a kind that is on says the same.
+void test_status_messages() {
+  using namespace oc::game::bfloat;
+  std::array<u8, kKindCount> places{};
+  for (const int mode : {-1, 1, 6, 7}) CHECK(!label_covers_message(mode, false, true, places));
+  places[kApplied] = kOverUnit;
+  CHECK(label_covers_message(-1, false, true, places));
+  CHECK(label_covers_message(1, false, false, places));
+  CHECK(!label_covers_message(1, true, true, places));
+  CHECK(!label_covers_message(7, false, true, places));
+  CHECK(!label_covers_message(6, false, true, places));
+  places[kCured] = kOnPanel;
+  places[kStats] = kEverywhere;
+  CHECK(label_covers_message(1, true, true, places));
+  CHECK(label_covers_message(7, false, false, places));
+  CHECK(!label_covers_message(6, false, true, places));
+  // A label shown only for the other side says nothing for this target: the message stays.
+  places[kApplied] = kOverEnemy;
+  CHECK(label_covers_message(1, false, false, places) && !label_covers_message(1, false, true, places));
+  CHECK(!label_covers_message(1, true, false, places));
+  // A colour seal's or guard effect's label may say a mode 1 message too (the view checks which label the hit floated).
+  places = {};
+  places[kSeals] = kOverUnit;
+  CHECK(label_covers_message(1, false, true, places) && !label_covers_message(-1, false, true, places));
+  places = {};
+  places[kGuards] = kOnPanel;
+  CHECK(label_covers_message(1, false, true, places) && !label_covers_message(1, false, false, places));
+  // The guard effects' words: one per language.
+  for (const auto* words : {&kWordPhysical, &kWordMagic})
+    for (const char32_t* word : *words) CHECK(word != nullptr && word[0] == U'×' && word[1] != 0);
+  // Every kind is a setting of the addon (its default place lives there).
+  const features::Feature* floating = features::find(features::table(), features::kFloatingText);
+  CHECK(floating != nullptr);
+  for (const char* key : kKindKeys)
+    CHECK(floating && std::any_of(floating->settings.begin(), floating->settings.end(),
+                                  [&](const features::Setting& setting) { return std::string_view(setting.key) == key; }));
 }
 
 void test_turn_colour_status() {
@@ -7191,6 +7321,8 @@ int main() {
   test_summon_gate();
   test_summon_cheats();
   test_trap_needs_colour();
+  test_text_events();
+  test_status_messages();
   test_pilfer();
   test_forced_victory_pays_defeated_only();
   test_victory_and_growth();

@@ -142,6 +142,28 @@ void BattleView::replay(const render::Frame&, const render::Letterbox& lb, float
   text_.set_row_scale(1.0f);
   text_.set_pixel_aspect(square_aspect);
 
+  // Floating text over the units (float_text.h), drawn like the numbers whatever the HUD shows: the element description's font in the
+  // label's colour inside the face's own dark outline ring, no drop shadow (the look of the damage sheet's "miss!", which is that face
+  // outlined), centred on the unit's number anchor (projection centre + the anchor), one row (10 PS1 px) above each earlier live label of
+  // that unit; a label rises 8 px over its life and fades in its last quarter.
+  if (!free_cam().hide_overlays()) {
+    namespace ft = ui::font;
+    const bool jp = lang_ == import::Lang::Jp;
+    for (const FloatLabel& label : float_labels_) {
+      if (label.panel || label.number != 0 || label.popped) continue;
+      const int slot = flat_label_slot(label.text);
+      const float life = label.age / kFloatTicks;
+      const u8 fade = static_cast<u8>(255.0f * std::clamp((1.0f - life) * 4.0f, 0.0f, 1.0f));
+      const float x = (kGeomOffsetX + static_cast<float>(label.ax)) * kPs1Px;
+      const float y = (kGeomOffsetY + static_cast<float>(label.ay) - 16.0f - 10.0f * static_cast<float>(label.row) - 8.0f * life) * (kCanvasH / 216.0f);
+      const u32 colour = tone_colour(label.tone);
+      const ft::Ink ink{render::pack_rgba(static_cast<u8>(colour & 0xFF), static_cast<u8>((colour >> 8) & 0xFF), static_cast<u8>((colour >> 16) & 0xFF), fade), render::pack_rgba(20, 20, 20, fade), false, false};
+      std::u32string text = label.text;
+      std::erase_if(text, bfloat::is_mark);
+      fonts_.draw(slot, text, x + lb.ox / canvas_scale, y + lb.oy / canvas_scale, ink, ft::slot(slot).scale * (jp ? 1.0f : 0.7f), ft::kCentre, canvas_scale);
+    }
+  }
+
   // Damage / heal / miss numbers (particles, battle_numbers.h): every digit is a view-space sprite at
   // (x, y, z + H << 5) projected with the live H about the projection centre (cam_.ox / oy, incl. the screen shake), its numf quad
   // (x, y, w, 15) << 5 scaled and turned by the particle's own matrix (Rx Ry Rz), then put into the picture as Cam::project does.
@@ -160,7 +182,7 @@ void BattleView::replay(const render::Frame&, const render::Letterbox& lb, float
       const bnum::Flight& fl = bnum::flight_for_code(pop.code);
       // numf frame: digit + 1, 11 = "miss!".
       std::vector<int> frames;
-      if (pop.kind == 3) frames.push_back(11);
+      if (pop.kind == 3 || pop.kind == 4) frames.push_back(11);
       else
         for (char ch : std::to_string(std::max(0, pop.value))) frames.push_back(ch - '0' + 1);
       const int digit_count = static_cast<int>(frames.size());
@@ -169,9 +191,11 @@ void BattleView::replay(const render::Frame&, const render::Letterbox& lb, float
       for (int kk = 0; kk < digit_count; ++kk) {
         // Spawn order: the units digit first, at 192 n, each next one 384 to the left.
         const int digit_pos = digit_count - 1 - kk;
-        const float x0 = static_cast<float>((pop.kind == 3 ? 0 : 192 * digit_count - 384 * digit_pos) + (pop.ax << bnum::kShift));
+        const bool word = pop.kind == 3 || pop.kind == 4;
+        // A sized number (a critical hit) spreads its digits by its size.
+        const float x0 = (word ? pop.x0 : static_cast<float>(192 * digit_count - 384 * digit_pos) * pop.size) + static_cast<float>(pop.ax << bnum::kShift);
         const float y0 = static_cast<float>(pop.ay << bnum::kShift);
-        const int delay = pop.kind == 3 ? pop.delay : 4 * (kk + 1) + pop.delay;
+        const int delay = word ? pop.delay : 4 * (kk + 1) + pop.delay;
         const bnum::State from = bnum::digit_state(fl, x0, y0, delay, t0);
         if (!from.visible) continue;
         bnum::State to = bnum::digit_state(fl, x0, y0, delay, t0 + 1);
@@ -185,7 +209,13 @@ void BattleView::replay(const render::Frame&, const render::Letterbox& lb, float
           state.col[k] = lerp(from.col[k], to.col[k], fr);
           state.ang[k] = lerp(from.ang[k], to.ang[k], fr);
         }
+        // The quad in PS1 px: the sheet frame's, or a label's picture centred where "miss!" is centred (x -1 .. 42), its slot's rows
+        // standing kLabelMargin texels above the sheet's first row.
         const bnum::Glyph& glyph = bnum::numf_glyph(frames[static_cast<size_t>(kk)]);
+        const bool label = pop.kind == 4;
+        const float gw = label ? pop.width : static_cast<float>(glyph.w), gh = label ? kLabelSlotH / 4.0f : 15.0f;
+        const float gx = label ? 20.5f + pop.dx - 0.5f * gw : static_cast<float>(glyph.x);
+        const float gy = label ? static_cast<float>(glyph.y) - kLabelMargin / 4.0f + pop.dy : static_cast<float>(glyph.y);
         float cos_ang[3], sin_ang[3];
         for (size_t k = 0; k < 3; ++k) {
           const float radians = state.ang[k] * (2.0f * kPi / 4096.0f);
@@ -195,8 +225,8 @@ void BattleView::replay(const render::Frame&, const render::Letterbox& lb, float
         float bx0 = 1e9f, bx1 = -1e9f, by0 = 1e9f, by1 = -1e9f;
         bool ok = true;
         for (int corner = 0; corner < 4; ++corner) {
-          const float qx = static_cast<float>((glyph.x + ((corner & 1) ? glyph.w : 0)) << bnum::kShift) * state.scale[0] / 4096.0f;
-          const float qy = static_cast<float>((glyph.y + ((corner & 2) ? 15 : 0)) << bnum::kShift) * state.scale[1] / 4096.0f;
+          const float qx = (gx + ((corner & 1) ? gw : 0.0f)) * static_cast<float>(1 << bnum::kShift) * state.scale[0] / 4096.0f * pop.size;
+          const float qy = (gy + ((corner & 2) ? gh : 0.0f)) * static_cast<float>(1 << bnum::kShift) * state.scale[1] / 4096.0f * pop.size;
           // R = Rx * Ry * Rz applied to (qx, qy, 0): Rz first, then Ry (z in = 0), then Rx.
           const float zx = qx * cos_ang[2] - qy * sin_ang[2], zy = qx * sin_ang[2] + qy * cos_ang[2];
           const float yx = zx * cos_ang[1], yz = -zx * sin_ang[1];
@@ -206,7 +236,7 @@ void BattleView::replay(const render::Frame&, const render::Letterbox& lb, float
             ok = false;
             break;
           }
-          const float sx = cam_.ox + focal * (state.x + rx) / zc, sy = cam_.oy + focal * (state.y + ry) / zc;
+          const float sx = (pop.hud ? 0.0f : cam_.ox) + focal * (state.x + rx) / zc, sy = (pop.hud ? 0.0f : cam_.oy) + focal * (state.y + ry) / zc;
           bx0 = std::min(bx0, sx);
           bx1 = std::max(bx1, sx);
           by0 = std::min(by0, sy);
@@ -215,11 +245,36 @@ void BattleView::replay(const render::Frame&, const render::Letterbox& lb, float
         if (!ok) continue;
         // texel x (col >> 4) / 0x80: the 12-bit colour, 2048 = neutral (damv ends white, gurv red, gaiv green)
         auto cb = [&](size_t channel) { return static_cast<u8>(std::clamp(state.col[channel] / 2048.0f, 0.0f, 1.0f) * 255.0f); };
-        const u32 digit_colour = col(cb(0), cb(1), cb(2), 255);
+        // Times the pop's tint (the Floating text addon's tones, as drawn: the sheet's white, 248, is 1.0).
+        auto tinted = [&](size_t channel) {
+          const float tone = std::min(1.0f, static_cast<float>((pop.tint >> (8 * channel)) & 0xFF) / 248.0f);
+          return static_cast<u8>(static_cast<float>(cb(channel)) * tone);
+        };
+        const u32 digit_colour = col(tinted(0), tinted(1), tinted(2), 255);
         all_x0 = std::min(all_x0, bx0);
         all_x1 = std::max(all_x1, bx1);
         all_y0 = std::min(all_y0, by0);
         all_c = digit_colour;
+        if (label) {
+          if (!label_atlas_.set) continue;
+          const u32 label_colour = digit_colour;
+          const float v0 = static_cast<float>(pop.slot * kLabelSlotH) / label_atlas_.h, v1 = static_cast<float>((pop.slot + 1) * kLabelSlotH) / label_atlas_.h;
+          const float lx0 = canvas_x(bx0), lx1 = canvas_x(bx1), ly0 = canvas_y(by0), ly1 = canvas_y(by1);
+          auto label_quad = [&]() {
+            sprites_->draw(label_atlas_.set, to_x(lx0), to_y(ly0), (lx1 - lx0) * canvas_scale, (ly1 - ly0) * canvas_scale, 0, v0, pop.width * 4.0f / label_atlas_.w, v1,
+                           label_colour);
+          };
+          if (state.lighten) {
+            sprites_->set_blend(render::BlendMode::Subtract);
+            label_quad();
+            sprites_->set_blend(render::BlendMode::Add);
+            label_quad();
+            sprites_->set_blend(render::BlendMode::Alpha);
+          } else {
+            label_quad();
+          }
+          continue;
+        }
         if (!sheet) continue;
         // The "numf" digit sheet with HD texels (battle_33[_lang].tim, both art modes): the HD glyph run (4 texels per PS1 px) centred in the
         // PS1 quad, at the quad's scale.
@@ -244,7 +299,7 @@ void BattleView::replay(const render::Frame&, const render::Letterbox& lb, float
           quad();
         }
       }
-      if (sheet || all_x1 < all_x0) continue;
+      if (sheet || all_x1 < all_x0 || pop.kind == 4) continue;
       // no numf sheet in the data: the battle font (only when hd.dat lacks battle_33)
       const std::u32string label = pop.kind == 3 ? U"Miss" : import::utf8_to_u32(std::to_string(pop.value));
       const ui::font::Ink ink{all_c, col(33, 33, 33, 255), true, false};

@@ -212,6 +212,49 @@ bool icon_button(const char* id, Icon kind, const char* text, bool now = false, 
   return pressed;
 }
 
+// The picture of one switch of a set (features::Setting::bits) in an h x h square at `corner`, drawn by its name: Enemies a horned head,
+// Party a figure, Panel a framed panel with two bars; any other name its initial.
+void draw_switch_icon(std::string_view name, ImVec2 corner, float h, ImU32 ink) {
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  const float u = h / 16.0f;
+  const auto at = [&](float x, float y) { return ImVec2(corner.x + x * u, corner.y + y * u); };
+  if (name == "Enemies") {
+    dl->AddTriangleFilled(at(3.5f, 2.5f), at(4.5f, 8.0f), at(7.0f, 6.5f), ink);
+    dl->AddTriangleFilled(at(12.5f, 2.5f), at(9.0f, 6.5f), at(11.5f, 8.0f), ink);
+    dl->AddCircleFilled(at(8.0f, 9.5f), 4.5f * u, ink);
+    const ImU32 cut = ImGui::GetColorU32(ImGuiCol_FrameBg);
+    dl->AddTriangleFilled(at(5.5f, 8.5f), at(7.5f, 9.5f), at(5.8f, 10.3f), cut);
+    dl->AddTriangleFilled(at(10.5f, 8.5f), at(10.2f, 10.3f), at(8.5f, 9.5f), cut);
+  } else if (name == "Party") {
+    dl->AddCircleFilled(at(8.0f, 5.0f), 3.0f * u, ink);
+    dl->AddRectFilled(at(3.0f, 9.0f), at(13.0f, 14.5f), ink, 4.0f * u, ImDrawFlags_RoundCornersTop);
+  } else if (name == "Panel") {
+    dl->AddRect(at(1.5f, 3.5f), at(14.5f, 12.5f), ink, 1.5f * u, 0, 1.4f * u);
+    dl->AddRectFilled(at(4.0f, 6.0f), at(12.0f, 7.4f), ink);
+    dl->AddRectFilled(at(4.0f, 8.8f), at(9.5f, 10.2f), ink);
+  } else {
+    const char initial[2] = {name.empty() ? '?' : name[0], 0};
+    const ImVec2 size = ImGui::CalcTextSize(initial);
+    dl->AddText(ImVec2(corner.x + (h - size.x) * 0.5f, corner.y + (h - size.y) * 0.5f), ink, initial);
+  }
+}
+
+// One switch of a set as an icon toggle, a frame-height square: lit on the check-mark colour while on, a dim icon while off; the tooltip
+// names it and its state. True when clicked (the caller flips it).
+bool switch_toggle(const char* name, bool on) {
+  const float h = ImGui::GetFrameHeight();
+  const bool pressed = ImGui::InvisibleButton(name, ImVec2(h, h));
+  const bool hot = ImGui::IsItemHovered() || ImGui::IsItemActive();
+  const ImVec2 top_left = ImGui::GetItemRectMin(), bottom_right = ImGui::GetItemRectMax();
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  dl->AddRectFilled(top_left, bottom_right, ImGui::GetColorU32(hot ? ImGuiCol_FrameBgHovered : ImGuiCol_FrameBg), ImGui::GetStyle().FrameRounding);
+  const ImU32 ink = ImGui::GetColorU32(on ? ImGuiCol_CheckMark : ImGuiCol_TextDisabled, on || hot ? 1.0f : 0.6f);
+  if (on) dl->AddRect(top_left, bottom_right, ink, ImGui::GetStyle().FrameRounding);
+  draw_switch_icon(name, top_left, h, ink);
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) render::ImGuiLayer::tooltip(std::format("{}: {}", name, on ? "on" : "off").c_str());
+  return pressed;
+}
+
 // The width of a pick() over `names`: the longest name and the arrow.
 float pick_width(std::span<const char* const> names) {
   float width = 0.0f;
@@ -396,10 +439,16 @@ void store_setting(platform::Config& cfg, const std::string& key, int value, int
   }
 }
 
-// A setting's control: a checkbox for 0 / 1, else a number box as wide as its widest value (three digits at least).
+// A setting's control: a checkbox for 0 / 1, an icon toggle per bit for a set of switches (switch_toggle), else a number box as wide as
+// its widest value (three digits at least).
 bool is_flag(const features::Setting& setting) { return setting.min == 0 && setting.max == 1; }
+bool is_switches(const features::Setting& setting) { return !setting.bits.empty(); }
 float control_width(const features::Setting& setting) {
-  if (is_flag(setting)) return ImGui::GetFrameHeight();
+  if (is_flag(setting) || setting.colour) return ImGui::GetFrameHeight();
+  if (is_switches(setting)) {
+    const float count = static_cast<float>(setting.bits.size());
+    return count * ImGui::GetFrameHeight() + (count - 1.0f) * ImGui::GetStyle().ItemInnerSpacing.x;
+  }
   const size_t digits = std::max<size_t>({3, std::to_string(setting.min).size(), std::to_string(setting.max).size()});
   return ImGui::CalcTextSize(std::string(digits, '0').c_str()).x + ImGui::GetStyle().FramePadding.x * 2.0f;
 }
@@ -416,10 +465,26 @@ bool setting_row(platform::Config& cfg, const vfs::ModManager& mods, const featu
   ImGui::TableNextRow();
   ImGui::TableNextColumn();
   bool edited = false;
-  if (is_flag(setting)) {
+  if (setting.colour) {
+    // A swatch that opens the colour picker; the value is 0xRRGGBB.
+    float rgb[3] = {static_cast<float>((value >> 16) & 0xFF) / 255.0f, static_cast<float>((value >> 8) & 0xFF) / 255.0f,
+                    static_cast<float>(value & 0xFF) / 255.0f};
+    edited = ImGui::ColorEdit3("##value", rgb, ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoLabel);
+    const auto byte = [](float channel) { return static_cast<int>(std::lround(std::clamp(channel, 0.0f, 1.0f) * 255.0f)); };
+    value = (byte(rgb[0]) << 16) | (byte(rgb[1]) << 8) | byte(rgb[2]);
+  } else if (is_flag(setting)) {
     bool on = value != 0;
     edited = ImGui::Checkbox("##value", &on);
     value = on ? 1 : 0;
+  } else if (is_switches(setting)) {
+    for (size_t bit = 0; bit < setting.bits.size(); ++bit) {
+      if (bit > 0) ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
+      const int mask = 1 << bit;
+      if (switch_toggle(setting.bits[bit], (value & mask) != 0)) {
+        value ^= mask;
+        edited = true;
+      }
+    }
   } else {
     ImGui::SetNextItemWidth(control_width(setting));
     edited = ImGui::InputInt("##value", &value, 0, 0);
