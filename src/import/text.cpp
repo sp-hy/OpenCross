@@ -75,8 +75,17 @@ void replace_all(std::string& text, std::string_view from, std::string_view to) 
   }
 }
 
-// ----- speaker detection (RDE 0x451580) -----
-int detect_speaker(std::string_view text, int dflt, Lang lang) {
+std::string ascii_lower(std::string_view text) {
+  std::string lowered(text);
+  for (char& ch : lowered) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+  return lowered;
+}
+
+// ----- speaker detection -----
+// The leading {...} tags (spaces and tabs between them) are read in order: a character's name tag other than Serge's names its
+// character (JP: Korcha's followed by 母 names Macha); a {PARTYn%} the character in party slot n; a {playwork(0)} the character in
+// script variable 0x1A. The first that names one wins.
+int detect_speaker(std::string_view text, int dflt, Lang lang, const SpeakerSource* source) {
   size_t i = 0, length = text.size();
   while (i < length) {
     while (i < length && is_space_tab(text[i])) ++i;
@@ -91,6 +100,10 @@ int detect_speaker(std::string_view text, int dflt, Lang lang) {
         if (lang == Lang::Jp && speaker == 10 && text.substr(j + 1, 3) == "\xE6\xAF\x8D") return 18;
         return speaker;
       }
+      if (source && source->party_char && tag.size() > 5 && ascii_lower(tag.substr(0, 5)) == "party" && std::isdigit(static_cast<unsigned char>(tag[5])))
+        if (const int party = source->party_char(tag[5] - '0'); party >= 0) return party;
+    } else if (source && source->script_char && ascii_lower(tag.substr(0, 11)) == "playwork(0)") {
+      if (const int played = source->script_char(); played >= 0) return played;
     }
     i = j + 1;
   }
@@ -117,12 +130,6 @@ std::string normalise_nonjp(std::string_view in, Lang lang) {
 }
 
 // ----- markup tokenizer helpers -----
-std::string ascii_lower(std::string_view text) {
-  std::string lowered(text);
-  for (char& ch : lowered) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-  return lowered;
-}
-
 // "name(arg)" -> name, arg; plain "name" leaves has_arg false.
 struct Call {
   std::string name;
@@ -186,8 +193,43 @@ struct Builder {
   }
 };
 
+// A Name token: the character's name, its first `chars` glyphs (0 = all), after `title`.
+void push_name(Builder& builder, int id, int chars, std::u32string_view title = {}) {
+  builder.push(TokKind::Name, id, chars);
+  builder.msg.tokens.back().text = title;
+}
+
+// The English text's bare name tokens, matched where they start, in this order.
+struct BareName {
+  std::u32string_view text;
+  int id, chars;
+  std::u32string_view title;
+};
+constexpr int kRazzly = 13;
+constexpr std::array<BareName, 5> kBareTitles{{{U"RAZ%", kRazzly, 3, U""},
+                                               {U"Sir SERGE%", 0, 0, U"Sir "},
+                                               {U"Mister S_%", 0, 1, U"Mister "},
+                                               {U"Herr SERGE%", 0, 0, U"Herr "},
+                                               {U"The-SERGE%", 0, 0, U"The-"}}};
+
+// The bare name token that starts at chars[at], or nullopt.
+std::optional<BareName> bare_name_at(std::u32string_view chars, size_t at) {
+  const std::u32string_view rest = chars.substr(at);
+  for (int id = 0; id < 50; ++id) {
+    const char* tag = kSpeakers[id];
+    if (!tag || id == 49) continue;
+    const size_t length = std::strlen(tag);
+    if (rest.size() <= length || rest[length] != U'%') continue;
+    if (std::equal(tag, tag + length, rest.begin(), [](char letter, char32_t ch) { return static_cast<char32_t>(letter) == ch; }))
+      return BareName{rest.substr(0, length + 1), id, 0, U""};
+  }
+  for (const BareName& title : kBareTitles)
+    if (rest.substr(0, title.text.size()) == title.text) return title;
+  return std::nullopt;
+}
+
 // Handles one {tag}; false if unknown (caller prints it as plain text).
-bool handle_tag(Builder& builder, std::string_view tag) {
+bool handle_tag(Builder& builder, std::string_view tag, Lang lang) {
   if (tag.empty()) return false;
   if (tag == "mend") return builder.push(TokKind::End), true;
   if (tag == "bpage") return builder.push(TokKind::Page), true;
@@ -206,7 +248,10 @@ bool handle_tag(Builder& builder, std::string_view tag) {
   if (tag == "CapL") return builder.push(TokKind::Case, 3), true;
   if (tag == "accent") return builder.push(TokKind::Accent, 0), true;
   if (tag == "\xE2\x99\xAA") return builder.run.push_back(0x266A), true;
-  if (tag == "\xE2\x99\xAA\xE2\x99\xAA") return builder.run.append(2, 0x266A), true;
+  if (tag == "\xE2\x99\xAA\xE2\x99\xAA") return builder.run.push_back(0x266B), true;
+  if (tag == "SERGE") return push_name(builder, 0, 0), true;
+  // Razzly's short name: her first 3 glyphs (JP 2).
+  if (tag == "RAZ%") return push_name(builder, kRazzly, lang == Lang::Jp ? 2 : 3), true;
   // Battle window size tags are ignored.
   if (tag.rfind("wmode", 0) == 0 || tag.rfind("size", 0) == 0) return true;
 
@@ -221,7 +266,7 @@ bool handle_tag(Builder& builder, std::string_view tag) {
     if (nm.size() == 6 && nm.rfind("PARTY", 0) == 0 && std::isdigit(static_cast<unsigned char>(nm[5])))
       return builder.push(TokKind::PartyName, nm[5] - '0'), true;
     int id = speaker_id_from_tag(nm);
-    if (id >= 0) return builder.push(TokKind::Name, id, trunc), true;
+    if (id >= 0) return push_name(builder, id, trunc), true;
     return false;
   }
 
@@ -388,8 +433,15 @@ Message parse_markup(std::string_view text, Lang lang) {
           builder.push(TokKind::AutoClose, std::atoi(tag.c_str() + 5));
           break;
         }
+        // A page break that ends the text (a newline may follow it) ends the message.
+        const bool last = j + 1 == count || (j + 2 == count && chars[j + 1] == U'\n') ||
+                          (j + 3 == count && chars[j + 1] == U'\\' && chars[j + 2] == U'n');
+        if (tag == "bpage" && last) {
+          builder.push(TokKind::End);
+          break;
+        }
         // An unknown {...} is kept as plain characters.
-        if (!handle_tag(builder, tag)) builder.run.append(chars, i, j - i + 1);
+        if (!handle_tag(builder, tag, lang)) builder.run.append(chars, i, j - i + 1);
         i = j + 1;
         // The JP text writes a number entry of 1..4 digits as "{input(n)}0123456789" followed by the n placeholder digits; the digit
         // row belongs to the token.
@@ -406,19 +458,12 @@ Message parse_markup(std::string_view text, Lang lang) {
     } else if (en && ch == U'\'' && i + 1 < count && chars[i + 1] == U'\'') {
       builder.run.push_back(U'\'');
       i += 2;
-    } else if (en && ch >= U'A' && ch <= U'Z' && (i == 0 || !(chars[i - 1] >= U'A' && chars[i - 1] <= U'Z'))) {
-      // Bare name token "SERGE%": letters run followed by '%'.
-      size_t j = i;
-      std::string word;
-      while (j < count && chars[j] >= U'A' && chars[j] <= U'Z' && word.size() < 8) word.push_back(static_cast<char>(chars[j++]));
-      int id = (j < count && chars[j] == U'%') ? speaker_id_from_tag(word) : -1;
-      if (id >= 0) {
-        builder.push(TokKind::Name, id);
-        i = j + 1;
-      } else {
-        builder.run.push_back(ch);
-        ++i;
-      }
+    } else if (en && ch == 0x4E9C) {
+      builder.run.push_back(0x2019);
+      ++i;
+    } else if (const std::optional<BareName> bare = en && ch >= U'A' && ch <= U'Z' ? bare_name_at(chars, i) : std::nullopt) {
+      push_name(builder, bare->id, bare->chars, bare->title);
+      i += bare->text.size();
     } else {
       builder.run.push_back(ch);
       ++i;
@@ -428,101 +473,194 @@ Message parse_markup(std::string_view text, Lang lang) {
 }
 
 // ---------------------------------------------------------------------------------------------- flatten
-Message flatten(const Message& message, const TextContext& ctx) {
+namespace {
+
+constexpr int kZoah = 8, kLeah = 35;
+
+char32_t ascii_upper(char32_t ch) { return ch >= U'a' && ch <= U'z' ? ch - 0x20 : ch; }
+
+// Upper case as the USA discs draw it: a-z and the umlauts.
+char32_t usa_upper(char32_t ch) {
+  if (ch == 0xE4 || ch == 0xEB || ch == 0xEF || ch == 0xF6 || ch == 0xFC) return ch - 0x20;
+  return ascii_upper(ch);
+}
+
+// Upper case of a message RDE draws in capitals: a-z and the Latin-1 small letters.
+char32_t capital(char32_t ch) {
+  if ((ch >= 0xE0 && ch <= 0xF6) || (ch >= 0xF8 && ch <= 0xFE)) return ch - 0x20;
+  return ch == 0xFF ? 0x178 : ascii_upper(ch);
+}
+
+std::u32string resolve_name(const std::function<std::u32string(int)>& resolve, int arg, std::string_view fallback) {
+  std::u32string name = resolve ? resolve(arg) : std::u32string();
+  if (name.empty()) name.assign(fallback.begin(), fallback.end());
+  return name;
+}
+
+// A Name token's text: the title, then the character's name or its first arg2 glyphs.
+std::u32string name_text(const Token& token, const TextContext& ctx) {
+  const char* tag = speaker_tag(token.arg);
+  std::u32string name = resolve_name(ctx.speaker_name, token.arg, tag ? tag : "?");
+  if (token.arg2 > 0 && static_cast<size_t>(token.arg2) < name.size()) name.resize(static_cast<size_t>(token.arg2));
+  return token.text + name;
+}
+
+// The USA discs: {CAP} lasts to the end of the message and reaches names, {Cap} the next text or name, {CapL} acts only for speaker
+// 35; {-y} / {-i} cut the next character name to 6 glyphs and append the letter; speaker 8 speaks in capitals.
+Message flatten_usa(const Message& message, const TextContext& ctx) {
   Builder builder;
   builder.msg.source = message.source;
-  int case_mode = 0;
-  bool hide = false;
-  // The pending name suffix (1 y, 2 i).
+  int case_mode = ctx.speaker == kZoah ? 2 : 0;
   int suffix = 0;
-  constexpr int kZoah = 8, kLeah = 35;
-  if (ctx.usa_rules && ctx.speaker == kZoah) case_mode = 2;
-  auto usa_upper = [](char32_t ch) -> char32_t {
-    if (ch >= U'a' && ch <= U'z') return ch - 0x20;
-    if (ch == 0xE4 || ch == 0xEB || ch == 0xEF || ch == 0xF6 || ch == 0xFC) return ch - 0x20;
-    return ch;
-  };
+  bool hide = false;
   auto emit = [&](std::u32string text) {
     if (text.empty()) return;
-    if (ctx.usa_rules) {
-      if (case_mode == 1) text[0] = usa_upper(text[0]), case_mode = 0;
-      else if (case_mode == 2)
-        for (char32_t& ch : text) ch = usa_upper(ch);
-      builder.run += text;
-      return;
-    }
-    if (case_mode == 1 && !text.empty()) {
-      text[0] = (text[0] < 0x80) ? static_cast<char32_t>(std::toupper(static_cast<int>(text[0]))) : text[0];
-      case_mode = 0;
-    } else if (case_mode == 2) {
-      for (char32_t& ch : text)
-        if (ch < 0x80) ch = static_cast<char32_t>(std::toupper(static_cast<int>(ch)));
-      case_mode = 0;
-    }
+    if (case_mode == 1) text[0] = usa_upper(text[0]), case_mode = 0;
+    else if (case_mode == 2)
+      for (char32_t& ch : text) ch = usa_upper(ch);
     builder.run += text;
   };
-  auto named = [&](const std::function<std::u32string(int)>& resolve, int arg, const char* fallback) {
-    std::u32string name = resolve ? resolve(arg) : std::u32string();
-    if (name.empty()) {
-      for (const char* ch = fallback; *ch; ++ch) name.push_back(static_cast<char32_t>(*ch));
+  auto suffixed = [&](std::u32string name) {
+    if (!suffix) return name;
+    if (name.size() > 6) name.resize(6);
+    const char32_t last = name.empty() ? 0 : name.back();
+    if (last != U'I' && last != U'Y' && last != U'i' && last != U'y') {
+      const bool upper = last >= U'A' && last <= U'Z';
+      name.push_back(suffix == 1 ? (upper ? U'Y' : U'y') : (upper ? U'I' : U'i'));
     }
-    if (suffix) {
-      if (name.size() > 6) name.resize(6);
-      const char32_t last = name.empty() ? 0 : name.back();
-      if (last != U'I' && last != U'Y' && last != U'i' && last != U'y') {
-        const bool capital = last >= U'A' && last <= U'Z';
-        name.push_back(suffix == 1 ? (capital ? U'Y' : U'y') : (capital ? U'I' : U'i'));
-      }
-      suffix = 0;
-    }
+    suffix = 0;
     return name;
   };
   for (const Token& token : message.tokens) {
     switch (token.kind) {
       case TokKind::Text: emit(token.text); break;
-      case TokKind::Name: {
-        if (hide) {
-          hide = false;
-          break;
-        }
-        const char* tag = speaker_tag(token.arg);
-        std::u32string name = named(ctx.speaker_name, token.arg, tag ? tag : "?");
-        if (token.arg2 > 0 && static_cast<size_t>(token.arg2) < name.size()) name.resize(static_cast<size_t>(token.arg2));
-        if (ctx.usa_rules) {
-          emit(std::move(name));
-          break;
-        }
-        // A case code in front of a name has no effect.
-        case_mode = 0;
-        builder.run += name;
+      case TokKind::Name:
+        if (hide) hide = false;
+        else emit(suffixed(name_text(token, ctx)));
         break;
-      }
-      case TokKind::PartyName: emit(named(ctx.party_name, token.arg, ("PARTY" + std::to_string(token.arg)).c_str())); break;
-      case TokKind::PlayWork: emit(named(ctx.script_name, token.arg, "PLAYER")); break;
-      case TokKind::ItemWork: emit(named(ctx.script_item, token.arg, "ITEM")); break;
-      case TokKind::Item: emit(named(ctx.item_name, token.arg, "ITEM")); break;
+      case TokKind::PartyName: emit(suffixed(resolve_name(ctx.party_name, token.arg, "PARTY" + std::to_string(token.arg)))); break;
+      case TokKind::PlayWork: emit(suffixed(resolve_name(ctx.script_name, token.arg, "PLAYER"))); break;
+      case TokKind::ItemWork: emit(resolve_name(ctx.script_item, token.arg, "ITEM")); break;
+      case TokKind::Item: emit(resolve_name(ctx.item_name, token.arg, "ITEM")); break;
       case TokKind::Num: {
-        int number = ctx.script_number ? ctx.script_number(token.arg) : 0;
-        std::string digits = std::to_string(number);
+        const std::string digits = std::to_string(ctx.script_number ? ctx.script_number(token.arg) : 0);
         emit(std::u32string(digits.begin(), digits.end()));
         break;
       }
       case TokKind::Case:
-        if (!ctx.usa_rules) case_mode = (token.arg == 1 || token.arg == 2) ? token.arg : 0;
-        else if (case_mode != 2) case_mode = token.arg == 3 ? (ctx.speaker == kLeah ? 1 : case_mode) : token.arg;
+        if (case_mode != 2) case_mode = token.arg == 3 ? (ctx.speaker == kLeah ? 1 : case_mode) : token.arg;
         break;
+      case TokKind::Suffix: suffix = token.arg; break;
       case TokKind::HideName: hide = true; break;
-      case TokKind::Suffix:
-        suffix = token.arg;
-        break;
-      case TokKind::Accent:
-        // No display form.
-        break;
+      case TokKind::Accent: break;
       default: builder.push(token.kind, token.arg, token.arg2); break;
     }
   }
   return builder.finish();
 }
+
+// RDE's text. {Cap} and {CAP} make the next glyph upper case ({Cap} passes over apostrophes; a newline is a glyph); {CAP} also makes
+// a following character name upper case, {Cap} leaves a name as it is. {-y} / {-i} append their letter to the next character name.
+// {HIDE} drops the next character or party name, until a page, wait or end. Party names, items and numbers take none of these, which
+// stay pending past them. A message whose portrait is face 8, or whose first page starts a line with a {playwork(0)} that names
+// character 8, is drawn in capitals.
+Message flatten_rde(const Message& message, const TextContext& ctx) {
+  Builder builder;
+  builder.msg.source = message.source;
+  bool cap_next = false, cap_glyph = false, suffix_y = false, suffix_i = false, hide = false;
+  bool capitals = ctx.face == kZoah, line_start = true, first_page = true;
+  auto glyphs = [&](std::u32string_view text) {
+    for (char32_t ch : text) {
+      if (cap_next || cap_glyph) ch = ascii_upper(ch);
+      cap_glyph = false;
+      if (ch != U'\'') cap_next = false;
+      builder.run.push_back(ch);
+    }
+    if (!text.empty()) line_start = false;
+  };
+  auto plain = [&](std::u32string_view text) {
+    builder.run += text;
+    if (!text.empty()) line_start = false;
+  };
+  auto character = [&](std::u32string name) {
+    if (suffix_y) name.push_back(U'y');
+    if (suffix_i) name.push_back(U'i');
+    suffix_y = suffix_i = false;
+    if (cap_glyph)
+      for (char32_t& ch : name) ch = ascii_upper(ch);
+    else
+      cap_next = false;
+    cap_glyph = false;
+    plain(name);
+  };
+  for (const Token& token : message.tokens) {
+    switch (token.kind) {
+      case TokKind::Text: glyphs(token.text); break;
+      case TokKind::Newline:
+        cap_next = cap_glyph = false;
+        line_start = true;
+        builder.push(TokKind::Newline);
+        break;
+      case TokKind::Page:
+      case TokKind::Wait:
+      case TokKind::AutoClose:
+      case TokKind::End:
+        hide = false;
+        if (token.kind == TokKind::Page) {
+          first_page = false;
+          line_start = true;
+        }
+        builder.push(token.kind, token.arg, token.arg2);
+        break;
+      case TokKind::Name:
+        if (hide) hide = false;
+        else character(name_text(token, ctx));
+        break;
+      case TokKind::PlayWork: {
+        if (hide) {
+          hide = false;
+          break;
+        }
+        const bool zoah = ctx.script_number && ctx.script_number(token.arg) == kZoah;
+        if (zoah && first_page && line_start) capitals = true;
+        character(resolve_name(ctx.script_name, token.arg, "PLAYER"));
+        break;
+      }
+      case TokKind::PartyName:
+        if (hide) hide = false;
+        else plain(resolve_name(ctx.party_name, token.arg, "PARTY" + std::to_string(token.arg)));
+        break;
+      case TokKind::ItemWork: plain(resolve_name(ctx.script_item, token.arg, "ITEM")); break;
+      case TokKind::Item: plain(resolve_name(ctx.item_name, token.arg, "ITEM")); break;
+      case TokKind::Num: {
+        const std::string digits = std::to_string(ctx.script_number ? ctx.script_number(token.arg) : 0);
+        plain(std::u32string(digits.begin(), digits.end()));
+        break;
+      }
+      case TokKind::Case:
+        if (token.arg == 1) cap_next = true;
+        if (token.arg == 2) cap_glyph = true;
+        break;
+      case TokKind::Suffix:
+        if (token.arg == 1) suffix_y = true;
+        if (token.arg == 2) suffix_i = true;
+        break;
+      case TokKind::HideName: hide = true; break;
+      case TokKind::Accent: break;
+      default: builder.push(token.kind, token.arg, token.arg2); break;
+    }
+  }
+  Message flat = builder.finish();
+  if (capitals)
+    for (Token& token : flat.tokens)
+      if (token.kind == TokKind::Text)
+        for (char32_t& ch : token.text) ch = capital(ch);
+  return flat;
+}
+
+}  // namespace
+
+Message flatten(const Message& message, const TextContext& ctx) { return ctx.usa_rules ? flatten_usa(message, ctx) : flatten_rde(message, ctx); }
 
 std::string describe(const Message& message) {
   std::string out;
@@ -1365,7 +1503,7 @@ const std::string* LangTables::raw_field(int room_id, int msg, Lang lang) {
 
 size_t LangTables::field_row_count(Lang lang) { return ensure(lang) ? per(lang).field.rows.size() : 0; }
 
-std::optional<std::string> LangTables::lookup_field(int room_id, int msg, Lang lang, int speaker, LookupInfo* info) {
+std::optional<std::string> LangTables::lookup_field(int room_id, int msg, Lang lang, int speaker, LookupInfo* info, const SpeakerSource* source) {
   if (!ensure(lang)) return std::nullopt;
   PerLang& per_lang = per(lang);
   const std::string* row = per_lang.field.find(static_cast<u32>(room_id), static_cast<u32>(msg));
@@ -1384,12 +1522,12 @@ std::optional<std::string> LangTables::lookup_field(int room_id, int msg, Lang l
   bool variant = false;
   auto ex = per_lang.ex.find(FieldTable::key(static_cast<u32>(room_id), static_cast<u32>(msg)));
   if (ex != per_lang.ex.end() && !ex->second[1].empty()) {
-    sp = detect_speaker(ex->second[1], speaker, lang);
+    sp = detect_speaker(ex->second[1], speaker, lang, source);
     variant = true;
     res = sp != 0 && sp < 50 ? ex->second[static_cast<size_t>(sp)] : base;
   } else {
     res = base;
-    sp = detect_speaker(res, speaker, lang);
+    sp = detect_speaker(res, speaker, lang, source);
   }
   for (size_t entry = 0; entry < per_lang.mesgen.size(); ++entry) {
     const auto& [key, vals] = per_lang.mesgen[entry];
@@ -1416,7 +1554,7 @@ std::optional<std::string> LangTables::lookup_disc_field(int room_id, int msg, i
   const std::string* markup = disc_->field(room_id, msg);
   if (!markup) return std::nullopt;
   const Lang lang = disc_->build().lang;
-  const int sp = detect_speaker(*markup, speaker, lang);
+  const int sp = detect_speaker(*markup, speaker, lang, nullptr);
   std::string res = disc_->resolve_grammar(*markup, sp);
   // No non-JP normalisation: the disc's own font draws every code it decodes to (the choice indent stays the 12-pixel blank U+3000).
   replace_all(res, "\\n", "\n");
@@ -1427,8 +1565,8 @@ std::optional<std::string> LangTables::lookup_disc_field(int room_id, int msg, i
   return res;
 }
 
-Message LangTables::field_message(int room_id, int msg, Lang lang, int speaker) {
-  auto markup = lookup_field(room_id, msg, lang, speaker);
+Message LangTables::field_message(int room_id, int msg, Lang lang, int speaker, const SpeakerSource* source) {
+  auto markup = lookup_field(room_id, msg, lang, speaker, nullptr, source);
   if (from_disc() && !per(lang).field.find(static_cast<u32>(room_id), static_cast<u32>(msg))) lang = disc_->build().lang;
   if (!markup) {
     Message message = parse_markup("MESSAGE NOT FOUND{mend}", Lang::Jp);

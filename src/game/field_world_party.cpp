@@ -722,6 +722,9 @@ void FieldWorld::install_name_hooks() {
       if (slot < 0 || slot >= static_cast<int>(party_chars_.size())) return {};
       return char_name(party_chars_[static_cast<size_t>(slot)]);
     };
+    dialogue.party_char = [this](int slot) {
+      return slot >= 0 && slot < static_cast<int>(party_chars_.size()) ? party_chars_[static_cast<size_t>(slot)] : -1;
+    };
     dialogue.speaker_name = [this, names](int speaker) -> std::u32string {
       const int char_id = text_character(speaker);
       return char_id < 0 ? std::u32string() : data::own_name(char_id, names(), false);

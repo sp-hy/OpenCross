@@ -115,6 +115,8 @@ class DialogueBox {
   const std::u32string& chosen_text() const { return chosen_text_; }
   // The portrait the window shows (RDE face id), -1 none.
   int shown_portrait() const { return portrait_on_ && !label_ ? portrait_ : -1; }
+  // The portrait set for the window (RDE face id), -1 none, whether or not it shows.
+  int portrait() const { return portrait_; }
   // Hand cursor of an in-window choice at message line `line` of `page`, relative to the text origin (canvas units): the 70 x 70 quad at
   // the first glyph of the line (offsets by language and skin). valid = false when the line has no glyph on the page.
   struct ChoiceCursor {
@@ -410,6 +412,8 @@ class DialogueDemo {
 
   // Name overrides (the typed character names): return an empty string to keep the default sysmes name.
   std::function<std::u32string(int slot)> party_name;
+  // The character id in party slot n (-1 none): a leading {PARTYn%} makes that character the line's speaker.
+  std::function<int(int slot)> party_char;
   std::function<std::u32string(int speaker)> speaker_name;
   // Script state for {playwork(n)} / {itemwork(n)} / {num(n)}: they read global script variable 0x1A + 2n;
   // char_name maps a character id to its display name (typed name or the language default).

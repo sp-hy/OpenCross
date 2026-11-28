@@ -127,20 +127,16 @@ void test_markup() {
   CHECK(flat.tokens.back().kind == TokKind::End);
 }
 
-// {-y} / {-i} cut the next name to six glyphs and append the letter (nothing after a final y) under both rule sets; the USA discs'
-// rules, off by default, add: {CAP} lasts and reaches names, {CapL} only for Leah, Zoah in capitals.
+// The USA discs' rules: {-y} / {-i} cut the next name to six glyphs and append the letter (nothing after a final y), {CAP} lasts and
+// reaches names, {CapL} acts only for Leah, Zoah speaks in capitals.
 void test_usa_rules() {
   import::TextContext ctx;
+  ctx.usa_rules = true;
   ctx.speaker_name = [](int id) {
     return std::u32string(id == 0 ? U"Serge" : id == 1 ? U"Kidkidkid" : id == 13 ? U"Razzly" : U"GUILE");
   };
   const auto flat = [&](const char* markup) { return text_of(import::flatten(import::parse_markup(markup, import::Lang::En), ctx)); };
-  const char* sample = "{-y}SERGE%, {-i}KID%, {-y}RAZZLY%, {-i}GUILE%. {CAP}hi SERGE% ok{mend}";
-  CHECK(flat(sample) == "Sergey, Kidkidi, Razzly, GUILEI. HI Serge ok");
-  CHECK(flat("Oh, hi {-i}SERGE%poo.{mend}") == "Oh, hi Sergeipoo.");
-  CHECK(flat("{CapL}hi{mend}") == "hi");
-  ctx.usa_rules = true;
-  CHECK(flat(sample) == "Sergey, Kidkidi, Razzly, GUILEI. HI SERGE OK");
+  CHECK(flat("{-y}SERGE%, {-i}KID%, {-y}RAZZLY%, {-i}GUILE%. {CAP}hi SERGE% ok{mend}") == "Sergey, Kidkidi, Razzly, GUILEI. HI SERGE OK");
   CHECK(flat("{CapL}hi{mend}") == "hi");
   ctx.speaker = 35;
   CHECK(flat("{CapL}hi{mend}") == "Hi");
@@ -148,6 +144,61 @@ void test_usa_rules() {
   CHECK(flat("Hello SERGE% \xC3\xA4\xC3\xA9{mend}") == "HELLO SERGE \xC3\x84\xC3\xA9");
 }
 
+// RDE's own text: {-y} / {-i} always append a small letter to the next character name, uncut; {CAP} makes one glyph or a whole
+// character name upper case, {Cap} one glyph past apostrophes and no name; a newline takes the case code. {HIDE} drops a party name
+// as well. Party names and items take no case or suffix code, which waits for the next glyph or name. {RAZ%} is Razzly's first three
+// glyphs, Skelly's "Mister S_%" the first of Serge's, {SERGE} his name, {♪♪} one beamed pair of notes. A {bpage} that ends the text
+// ends the message. Face 8, or a {playwork(0)} naming character 8 at the start of a line of the first page, draws in capitals.
+void test_rde_rules() {
+  import::TextContext ctx;
+  ctx.speaker_name = [](int id) {
+    return std::u32string(id == 0 ? U"Serge" : id == 1 ? U"Kidkidkid" : id == 8 ? U"Zoah" : id == 13 ? U"Razzly" : U"GUILE");
+  };
+  ctx.party_name = [](int slot) { return std::u32string(slot == 1 ? U"leena" : U"Guile"); };
+  ctx.script_item = [](int) { return std::u32string(U"ether"); };
+  int played = 0;
+  ctx.script_number = [&](int) { return played; };
+  ctx.script_name = [&](int) { return std::u32string(played == 8 ? U"Zoah" : U"Kid"); };
+  const auto flat = [&](const char* markup) { return text_of(import::flatten(import::parse_markup(markup, import::Lang::En), ctx)); };
+  CHECK(flat("{-y}SERGE%, {-i}KID%, {-y}RAZZLY%, {-i}GUILE%. {CAP}hi SERGE% ok{mend}") == "Sergey, Kidkidkidi, Razzlyy, GUILEi. Hi Serge ok");
+  CHECK(flat("Oh, hi {-i}SERGE%poo.{mend}") == "Oh, hi Sergeipoo.");
+  CHECK(flat("YOU'RE {CAP}{SERGE%}!? {Cap}{KID%} {Cap}'s {CAP}\nx{mend}") == "YOU'RE SERGE!? Kidkidkid 'S x");
+  CHECK(flat("{CapL}hi{mend}") == "hi");
+  CHECK(flat("{HIDE}{PARTY1%}Vedendolo, {PARTY1%}.{mend}") == "Vedendolo, leena.");
+  CHECK(flat("{Cap}{-y}{PARTY1%} {itemwork(0)}{num(0)} SERGE%{mend}") == "leena ether0 Sergey");
+  CHECK(flat("{Cap}{PARTY1%}{itemwork(0)}x{mend}") == "leenaetherX");
+  CHECK(flat("{RAZ%}-Flower, Mister S_%, Sir SERGE%, The-SERGE%{mend}") == "Raz-Flower, Mister S, Sir Serge, The-Serge");
+  CHECK(flat("{SERGE}! Na {\xE2\x99\xAA\xE2\x99\xAA}{mend}") == "Serge! Na \xE2\x99\xAB");
+  CHECK(flat("XSERGE%\xE4\xBA\x9Cs{mend}") == "XSerge\xE2\x80\x99s");
+  CHECK(import::flatten(import::parse_markup("a{bpage}", import::Lang::En), ctx).tokens.back().kind == TokKind::End);
+  CHECK(import::flatten(import::parse_markup("a{bpage}b", import::Lang::En), ctx).tokens[1].kind == TokKind::Page);
+  played = 8;
+  CHECK(flat("{playwork(0)}:\nhi \xC3\xA9{mend}") == "ZOAH:HI \xC3\x89");
+  CHECK(flat("hi {playwork(0)}{mend}") == "hi Zoah");
+  played = 0;
+  ctx.face = 8;
+  CHECK(flat("hi SERGE%{mend}") == "HI SERGE");
+}
+
+// A field line's speaker: the first leading tag that names one - a character's name tag other than Serge's, {PARTYn%} (the
+// character in party slot n) or {playwork(0)} (the character in variable 0x1A) - else the script's speaker, 0 reading as 1. The
+// speaker picks the Ex_ variant and the mesgen forms.
+void test_line_speaker() {
+  import::LangTables tables;
+  tables.set_field_csv(import::Lang::En, "1\t0\t{PARTY1%}:\\nHi {SERGE}.{mend}\n1\t1\t{playwork(0)}:\\nHi {SERGE}.{mend}\n1\t2\t{SERGE%} {KID%}:\\nHi {SERGE}.{mend}\n1\t3\tHi {SERGE}.{mend}\n");
+  std::string mesgen = "{SERGE}";
+  for (int i = 0; i < 50; ++i) mesgen += ",S" + std::to_string(i);
+  tables.set_mesgen(import::Lang::En, mesgen + "\n");
+  import::SpeakerSource source;
+  source.party_char = [](int slot) { return slot == 1 ? 12 : 0; };
+  source.script_char = [] { return 23; };
+  const auto said = [&](int msg, const import::SpeakerSource* from) { return tables.lookup_field(1, msg, import::Lang::En, 0, nullptr, from).value_or(""); };
+  CHECK(said(0, &source) == "{PARTY1%}:\nHi S12.{mend}");
+  CHECK(said(1, &source) == "{playwork(0)}:\nHi S23.{mend}");
+  CHECK(said(2, &source) == "{SERGE%} {KID%}:\nHi S1.{mend}");
+  CHECK(said(3, &source) == "Hi S1.{mend}");
+  CHECK(said(0, nullptr) == "{PARTY1%}:\nHi S1.{mend}");
+}
 void put32(Bytes& out, u32 value) {
   for (int i = 0; i < 4; ++i) out.push_back(static_cast<u8>(value >> (8 * i)));
 }
@@ -966,6 +1017,8 @@ int main() {
   test_ps1_tokens();
   test_markup();
   test_usa_rules();
+  test_rde_rules();
+  test_line_speaker();
   test_spritefont();
   test_lang();
   test_char_names();

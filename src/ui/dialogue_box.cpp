@@ -1266,16 +1266,20 @@ void DialogueDemo::show(int room_id, int msg_index, int speaker, int line_speake
   // Text = lang.dat in every language and art mode (RDE never draws the PS1 glyph stream; it only parses it for timing).
   const char* room_name = import::room_name_for_id(room_);
   const int text_speaker = line_speaker >= 0 ? line_speaker : speaker;
-  import::Message msg = tables_.field_message(room_, msg_, lang, text_speaker);
+  import::SpeakerSource speakers;
+  speakers.party_char = party_char;
+  if (script_var) speakers.script_char = [this] { return script_var(0x1A); };
+  import::Message msg = tables_.field_message(room_, msg_, lang, text_speaker, &speakers);
   {
     import::LookupInfo li;
-    if (!tables_.lookup_field(room_, msg_, lang, text_speaker, &li)) li.speaker = text_speaker;
+    if (!tables_.lookup_field(room_, msg_, lang, text_speaker, &li, &speakers)) li.speaker = text_speaker;
     impl.last_speaker = li.speaker;
   }
   import::TextContext tctx = tables_.make_context(lang);
   // The USA discs' text rules (case, name suffixes, Zoah's capitals) apply to their own text only.
   tctx.usa_rules = tables_.from_disc() && lang != import::Lang::Jp;
   tctx.speaker = impl.last_speaker;
+  tctx.face = impl.box.portrait();
   if (party_name) {
     auto base = tctx.party_name;
     tctx.party_name = [this, base](int slot) {

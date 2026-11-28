@@ -42,7 +42,7 @@ enum class TokKind : u8 {
   End,         // end of message ({mend}, PS1 00)
   Color,       // arg = colour index (0 white, 1 blue, ... 5 gray) ({color(n)}, PS1 0E)
   Italic,      // arg = 1 on / 0 off
-  Name,        // arg = speaker id (SERGE% = 0 ...), arg2 = JP: use only the first n chars (0 = all)
+  Name,        // arg = speaker id (SERGE% = 0 ...), arg2 = use only the first n chars (0 = all), text = a title before it ("Sir ")
   PartyName,   // arg = party slot ({PARTYn%}, PS1 18)
   PlayWork,    // arg = script variable holding a character ({playwork(n)}, PS1 15)
   ItemWork,    // arg = script variable holding an item ({itemwork(n)}, PS1 19)
@@ -71,7 +71,8 @@ struct Message {
 };
 
 // Markup string as stored in lang.dat after lookup (real LF newlines; a literal backslash+n is also accepted) -> tokens.
-// For English the bare name tokens ("SERGE%", "Sir SERGE%", ...) become Name tokens, "◆" is dropped.
+// For English the bare name tokens ("SERGE%", "Sir SERGE%", "Mister S_%", ...) become Name tokens wherever they start, "◆" is dropped
+// and U+4E9C becomes a right single quote. A {bpage} that ends the text ends the message.
 Message parse_markup(std::string_view text, Lang lang);
 
 // Names for the placeholder tokens; any unset resolver leaves the placeholder as readable text.
@@ -83,10 +84,12 @@ struct TextContext {
   std::function<std::u32string(int var)> script_item;   // {itemwork(n)}
   std::function<int(int var)> script_number;            // {num(n)}
   // The USA discs' rules (off for RDE's text): {CAP} lasts to the end of the message, case codes reach a following name, {CapL}
-  // acts only for speaker 35, and speaker 8 speaks in capitals throughout. Both rule sets let {-y} / {-i} cut the next name to 6
-  // glyphs and append y / i (a capital after a capital; nothing after I Y i y).
+  // acts only for speaker 35, {-y} / {-i} cut the next name to 6 glyphs and append y / i (a capital after a capital; nothing after
+  // I Y i y), and speaker 8 speaks in capitals throughout.
   bool usa_rules = false;
   int speaker = -1;
+  // RDE's text (usa_rules off): the window's portrait face (-1 none); face 8 (Zoah) draws the message in capitals.
+  int face = -1;
 };
 
 // Expands every placeholder (names, items, numbers, case, suffix) into Text tokens and merges adjacent text.
@@ -221,6 +224,13 @@ struct LookupInfo {
   bool variant = false;  // an Ex_<lang> per-speaker variant was used
 };
 
+// The characters a leading {PARTYn%} or {playwork(0)} names when a field message picks its speaker: the character in party slot n,
+// the character in script variable 0x1A (-1 = unknown). Unset: those tags name no speaker.
+struct SpeakerSource {
+  std::function<int(int slot)> party_char;
+  std::function<int()> script_char;
+};
+
 // ---------------------------------------------------------------------------------------------- mods' text rows
 // Text a mod adds or changes, row by row: a mod's text\<member> (a lang.dat member name: en.csv, Ex_en.csv, btel_en.csv, mesgen_en.csv,
 // mess_wend.csv, sysmes.txt, ...) holds only its own rows, in the member's own format. Every LangTables merges them over the member it
@@ -286,14 +296,15 @@ class LangTables {
   void set_battle_csv(Lang lang, std::string_view utf8);
   void set_table(std::string_view name, std::string_view utf8);
 
-  // Field dialogue (RDE 0x4517B0): row (room, msg) of <lang>.csv with the mess_wend, Ex_<lang> and mesgen steps. The
-  // result uses LF newlines. `speaker` is the script's speaker (0 = unknown) when the text carries no name tag.
+  // Field dialogue: row (room, msg) of <lang>.csv with the mess_wend, Ex_<lang> and mesgen steps. The
+  // result uses LF newlines. The speaker is the first of the leading tags that names one (a character's name tag other than Serge's,
+  // {PARTYn%} or {playwork(0)} through `source`), else `speaker` (the script's, 0 = unknown, which reads as 1).
   std::optional<std::string> lookup_field(int room_id, int msg_index, Lang lang, int speaker = 0,
-                                          LookupInfo* info = nullptr);
+                                          LookupInfo* info = nullptr, const SpeakerSource* source = nullptr);
   // Raw `<lang>.csv` row without any of the steps (nullptr if absent / not loadable).
   const std::string* raw_field(int room_id, int msg_index, Lang lang);
   // Parsed message; a missing row yields "MESSAGE NOT FOUND".
-  Message field_message(int room_id, int msg_index, Lang lang, int speaker = 0);
+  Message field_message(int room_id, int msg_index, Lang lang, int speaker = 0, const SpeakerSource* source = nullptr);
 
   // Battle event messages: btel_<lang>.csv key (battle id, msg).
   const std::string* battle_event(u32 battle_id, u32 msg, Lang lang);

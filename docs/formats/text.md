@@ -90,8 +90,8 @@ sysmes categories (2,683 rows): 00 items/equipment (256), 01 default character n
 
 1. Rows of `<lang>.csv` are keyed by `(room, msg)`. A row is loaded only if no earlier row in the file has a larger room id (RDE stops reading at the first greater room; this matters only for the unsorted `Ex_es.csv` blocks of rooms 374 and 474, which RDE never loads).
 2. `{wend(` rule: if `mess_wend.csv` has `(room,msg)` and the text contains `{wend(`, cut there and append the override (non-JP only).
-3. FR/IT/DE/ES with an `Ex_<lang>.csv` row use variant `v[speaker]`. The speaker is the first `{NAME%}` tag in the leading tag run (`{SERGE%}` = 0 ... `{PIP%}` = 43, `{LYNX%}` = 49; ids 44..48 reuse 43), else the script's speaker; default 0 -> 1. `{PARTYn%}` and `{playwork}` need live party state; `cc_text.py` ignores them.
-4. Substitute every `mesgen` key with `value[speaker]` (EN: dialect tokens; JP: grammar forms; empty fields collapse), key by key in file order. Every occurrence is replaced, however many there are: each search starts again at the beginning of the text. A long EN line can carry 30 or more `{-}` (word space) keys.
+3. FR/IT/DE/ES with an `Ex_<lang>.csv` row use variant `v[speaker]` (the base row when the speaker is 0). The speaker comes from the leading tag run (tags separated by spaces or tabs), read in order: a `{NAME%}` tag of a character other than Serge names that character (`{KID%}` = 1 ... `{PIP%}` = 43, `{LYNX%}` = 49; ids 44..48 reuse 43; JP `{KORCHA%}` followed by 母 is Macha, 18); `{PARTYn%}` names the character in party slot n (Serge, 0, included); `{playwork(0)}` the character in script variable 0x1A; `{SERGE%}` and any other tag name nobody and the run goes on. With none, the script's speaker; default 0 -> 1. `cc_text.py` has no party or variable state and skips `{PARTYn%}` and `{playwork(0)}`.
+4. Substitute every `mesgen` key with `value[speaker]` (the speaker of step 3, Ex_ row or not) (EN: dialect tokens; JP: grammar forms; empty fields collapse), key by key in file order. Every occurrence is replaced, however many there are: each search starts again at the beginning of the text. A long EN line can carry 30 or more `{-}` (word space) keys.
 5. `\n` -> LF, delete `{n/a}`, non-JP: normalise spaces and quotes. A missing row shows "MESSAGE NOT FOUND" and an empty window.
 
 OpenCross: `LangTables` in `src/import/text.h` implements this. Without lang.dat it reads the PS1 files instead (section 12).
@@ -104,13 +104,23 @@ OpenCross: `LangTables` in `src/import/text.h` implements this. Without lang.dat
 
 * flow: `{bpage}` `{bpage}\n` `{bwait}` `{mend}` `{wend(n)}` `{wait(n)}` `{speed(n)}`, LF.
 * A malformed auto-close ends the text: nothing after it is shown, and its leading digits are the close delay. `mess_wend.csv` row (186, 1), Lynx in jac_b36e, is `{wend(160})` in every language; RDE shows the text up to the token and drops the `)`, and in a test `{wend(30}Z\nQ` showed neither the `Z`, the line break nor the `Q`.
-* style: `{color(0..4,GRAY)}` (0 white, 1 blue, ...), `{italic}` `{italic_end}`, `{66}` `{99}` `{♪}` `{♪♪}` (curly quotes, notes).
-* names: `{SERGE%}`..`{PIP%}` (id = token index), `{SERGE%1}` / `{SERGE%2}` (JP: first 1 / 2 characters), `{RAZ%}`, `{PARTY0%}`..`{PARTY2%}`, `{playwork(0)}`, `{itemwork(0..3)}`, `{num(0..3)}`, `{HIDE}` (suppress next name), `{-y}` `{-i}` name suffix, `{Cap}` `{CAP}` `{CapL}` capitalisation.
-* EN bare tokens (51): `SERGE%`..`PIP%`, `Sir SERGE%`, `Mister S_%`, `Herr SERGE%`, `The-SERGE%`, `◆` (marker, prints nothing), `''` (apostrophe).
+* style: `{color(0..4,GRAY)}` (0 white, 1 blue, ...), `{italic}` `{italic_end}`, `{66}` `{99}` `{♪}` `{♪♪}` (curly quotes; ♪, and ♫ for the pair).
+* names: `{SERGE%}`..`{PIP%}` (id = token index), `{SERGE}` (Serge's name where no `mesgen` key replaced it), `{SERGE%1}` / `{SERGE%2}` (JP: first 1 / 2 characters; other languages the whole name), `{RAZ%}` (the first 3 characters of Razzly's name, JP 2), `{PARTY0%}`..`{PARTY2%}`, `{playwork(0)}`, `{itemwork(0..3)}`, `{num(0..3)}`, `{HIDE}` (suppress next name), `{-y}` `{-i}` name suffix, `{Cap}` `{CAP}` `{CapL}` capitalisation (rules in 6.1).
+* EN bare tokens (51), matched wherever they start: `SERGE%`..`PIP%`, `RAZ%`, `Sir SERGE%`, `Mister S_%` ("Mister " and the first character of Serge's name), `Herr SERGE%`, `The-SERGE%`, `◆` (marker, prints nothing), `''` (apostrophe). EN also draws U+4E9C as `’`.
 * field sync: `{fset(n)}` `{fwait(n)}`, `{key(0..3,8,up,down,right,left)}` (button glyph, section 7.6.1), `{input(n)}` (number entry, variable 0x18), `{ERROR}` (placeholder).
 * battle only: `{wmode W H}`, `{size W H}` (window size), `{playwork(0)}` `{itemwork(0)}`.
 * key-item descriptions (`keyitem`): `{ButtonFast}` `{ButtonSlow}` (the Time Shifter row, every language), the key cap or pad glyph bound to the fast / slow speed action (`rules/menus.md` section 7). The row's lines are separated by `\n`.
-* An unknown `{...}` is drawn as plain characters.
+* An unknown `{...}` is drawn as plain characters. Tags are matched exactly: `{BPAGE}`, `{MEND}`, `{SPEED(n)}` of `Ex_it.csv`, `{LEEA}` of `Ex_fr.csv`, `{PARTY1'%}` of `it.csv` and the misspelt `{fset(n)}` tags of `Ex_es.csv` show as text. A `{bpage}` (or `{bpage}` and a newline) that ends the text ends the message instead.
+
+### 6.1 Names, case and suffixes in RDE's text
+
+* `{Cap}` makes the next glyph drawn upper case (a-z only); apostrophes pass it on to the glyph after them. `{CAP}` makes the next glyph upper case, or a whole character name when one comes first. A newline and a space are glyphs and take either. `{Cap}` before a character name changes nothing, and `{CapL}` does nothing.
+* `{-y}` / `{-i}` append a small `y` / `i` to the next character name, whole and whatever its last letter (a typed name ending in `y` gets a second one).
+* `{HIDE}` drops the next character name or `{PARTYn%}`; a page, wait, end or auto-close drops it too.
+* Character names are `{NAME%}`, the EN bare tokens and `{playwork(0)}`. `{PARTYn%}`, items and numbers take no case or suffix code, which stays pending for the next glyph or character name.
+* A window whose portrait is face 8 (Zoah) is drawn in capitals (a-z and the Latin-1 small letters, ÿ to Ÿ; JP excepted), and so is a message whose first page has a `{playwork(0)}` naming character 8 at the start of a line.
+
+OpenCross: `import::flatten` (RDE's rules while `TextContext::usa_rules` is off; `TextContext::face` is the window's portrait). Tests `test_text` `test_rde_rules`, `test_line_speaker`.
 
 Placeholders: `{PARTYn%}` = party slot n -> character id; `{playwork(n)}` / `{itemwork(n)}` / `{num(n)}` read script variable `0x1A + 2n`; `{NAME%}` = fixed id. A save name record that still holds the JP default (kana) is "unset" outside JP. Names come from the custom-name map (name entry) or `sysmes[0x10000+id]`, truncated to 15 UTF-16 units; which of them a screen shows, and when Serge reads as Lynx (`sysmes[0x10031]`), is `docs/rules/menus.md` section 14.
 
@@ -312,7 +322,7 @@ Dead-code-only references: 185 (59 translated, 124 `{ERROR}`, 2 out of range: `w
 
 `python -I tools/py/cc_text.py` commands: `langs` | `room <name|id> [lang]` | `coverage [lang] [--rooms --all --errors]` | `sysmes [lang] [--table T --cat N]` | `font` | `glyphs [--write]` | `render <room> <msg> <png> [--scale N]` | `fontsheet <png> [--first N --count N]`; on a USA disc image (`--disc <cue|bin|iso> [--disc2 ...]` before the command, default the USA cue sheets in the DuckStation games folders; section 11): `usa-glyphs [--write]` | `usa-room <name> [--en]` | `usa-tables [--cat N --verbose --write]` | `usa-menu [--verbose --write]` | `usa-compare` | `usa-fontsheet <png>`. The room argument is a map-file stem or the numeric id (ids 0 / 9 share `ending`, 1 / 8 `opening`, `fin_19` appears twice).
 
-Unknown: the markup spelling of code `07` (ITEM; the importer's own debug dump writes `{item(n)}`); glyph `F98E`; the 159 low-confidence glyphs (mostly single-use rare kanji / symbols) deserve an eyeball check against the bitmap sheet; the speaker detection needs live `{PARTYn%}` / `{playwork}` state that the tool lacks; the kana / kanji ordering inside the font table is tied to data only; the trailing bytes of `ch_100`; the policy for debug-room `{ERROR}` text.
+Unknown: the markup spelling of code `07` (ITEM; the importer's own debug dump writes `{item(n)}`); glyph `F98E`; the 159 low-confidence glyphs (mostly single-use rare kanji / symbols) deserve an eyeball check against the bitmap sheet; the kana / kanji ordering inside the font table is tied to data only; the trailing bytes of `ch_100`; the policy for debug-room `{ERROR}` text.
 
 ## 10. UI art sources
 
@@ -373,7 +383,7 @@ The block layout, record header and terminators are those of section 1. Message 
 | 1F | (none) | no-op, no argument; dialect strings use it as an empty form | `◆` |
 
 * **Upper case** maps `a`-`z` to `A`-`Z` and `ä ë ï ö ü` to `Ä Ë Ï Ö Ü`; other accented letters stay small. A window whose speaker is character 8 (Zoah) draws its whole message in capitals.
-* **OpenCross.** Played from the USA discs the message window flattens with `TextContext::usa_rules` (and the speaker): `{CAP}` lasts to the end of the message, case codes reach a following name, `{CapL}` acts only for speaker 35, speaker 8 in capitals. RDE's own text keeps its rules (`{CAP}` capitalises the next text run, a case code before a name does nothing). Both cut the name and append the letter for `{-y}` / `{-i}` as above: RDE draws Poshul's `{-i}{SERGE%}poo` as `Sergeipoo`. Test `test_text` `test_usa_rules`.
+* **OpenCross.** Played from the USA discs the message window flattens with `TextContext::usa_rules` (and the speaker): `{CAP}` lasts to the end of the message, case codes reach a following name, `{CapL}` acts only for speaker 35, `{-y}` / `{-i}` cut and append as above, speaker 8 in capitals. RDE's own text keeps its own rules (section 6.1). Test `test_text` `test_usa_rules`.
 * `09 0C 0D 0F 11 13 14 1A 1D` do not occur in field text.
 * **Battle packs.** Part 1 of the `.pac` has the record layout of section 1 and the same codes; the USA packs use only `00 01 02 04 06 0E 15`.
 
