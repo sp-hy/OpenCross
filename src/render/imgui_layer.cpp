@@ -599,6 +599,7 @@ OptionsChange ImGuiLayer::general_tab(platform::Config& cfg) {
                              {"F5", "Auto battle (pad: L3 + R3)"}, {"F6", "Art mode"},
                              {"F7", "Widescreen"},                {"F8", "Debug tab"},
                              {"F9", "Battle camera overlay"},
+                             {"Page Up / Down", "Scroll a long description (Detail panel tweaks) or the blacksmith's party strip (pad: right stick)"},
                              {"~", "Guide overlay, when enabled under Quality of life (pad: LB + RB)"}};
     for (const auto& shortcut : keys) {
       row(shortcut[0], "Keyboard shortcut (and pad button).");

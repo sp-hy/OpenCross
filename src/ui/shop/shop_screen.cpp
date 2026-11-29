@@ -25,6 +25,7 @@
 #include "ui/menu/menu_common.h"
 #include "ui/menu/ps1_art.h"
 #include "ui/ps1_font.h"
+#include "ui/scroll_text.h"
 
 namespace oc::ui {
 
@@ -172,6 +173,10 @@ struct ShopScreen::Impl {
     int item = 0, page = 0;
   } compare;
   bool kb_mode = false;
+  // Detail panel tweaks: the info panels' description box (one at a time), scrolled by line.
+  DescriptionOptions desc;
+  ScrollText desc_text;
+  ScrollKeys scroll_keys;
 
   // ---- drawing
   float zoom = 1, ox = 0, oy = 0;
@@ -284,6 +289,7 @@ struct ShopScreen::Impl {
     kind = shop_kind;
     shop_id = id;
     closed = false;
+    desc_text = ScrollText{};
     stage = Stage::Top;
     operation = Operation::None;
     top_cur = cat_cur = category = 0;
@@ -350,9 +356,17 @@ struct ShopScreen::Impl {
     frames += std::max(ticks, 0);
     if (msg_frames > 0 && --msg_frames == 0) msg.clear();
     const Nav nav = poll(in);
-    if (nav.strip_step != 0 && strip_scrolls()) {
+    // The right stick / ScrollUp / ScrollDown scroll the forge's party strip while it scrolls (with L2 / R2), else the description box.
+    const bool strip = strip_scrolls();
+    int strip_step = nav.strip_step;
+    if (desc.enabled || strip) {
+      scroll_keys.poll(in);
+      if (strip) strip_step += scroll_keys.step;
+      else desc_text.move(scroll_keys.step);
+    }
+    if (strip_step != 0 && strip) {
       const int before = strip_top;
-      strip_top = std::clamp(strip_top + nav.strip_step, 0, std::max(0, strip_rows() - kStripRows));
+      strip_top = std::clamp(strip_top + strip_step, 0, std::max(0, strip_rows() - kStripRows));
       if (strip_top != before) sfx(1);
     }
     if (refuse_ticks > 0) {
@@ -750,8 +764,16 @@ struct ShopScreen::Impl {
   // geometry).
   // Language index, 5 = JP.
   int lang_index() const { return static_cast<int>(lang); }
-  void RT(int style, float x, float y, const std::u32string& str, u32 col = 0x808080, int align_override = -1) {
-    if (str.empty()) return;
+  // How RT draws a style: the font slot, the factor of the slot's scale, the y nudge, the ink / alignment mode and the effective language
+  // (`str` for the styles that shrink by width).
+  enum class Mode { Lines, H3, H4, Base, Centre, Right };
+  struct TextStyle {
+    int slot;
+    float mul, dy;
+    Mode mode;
+    bool jp_effective;
+  };
+  TextStyle text_style(int style, const std::u32string& str) {
     const int lang_i = std::clamp(lang_index(), 0, 5);
     const bool jp = lang_i == 5;
     // Effective language: flag 0x10000 forces JP, 0x20000 non-JP; it picks the default slot, style 7's slot and the baseline-shrink
@@ -760,7 +782,7 @@ struct ShopScreen::Impl {
     int slot = jp_effective ? font::kKb : font::kBn;
     const int style_id = style & 0xFF;
     float mul = 0.7f, dy = 0;
-    enum class Mode { Lines, H3, H4, Base, Centre, Right } colour_mode = Mode::Lines;
+    Mode colour_mode = Mode::Lines;
     auto per_language = [&](const float (&muls)[6], const float (&dys)[6]) { mul = muls[lang_i], dy = dys[lang_i]; };
     // trunc(width in the JP ik / bn slot at 0.35 / 2.5): the width rules of the shrinking styles.
     auto width_units = [&]() {
@@ -838,6 +860,18 @@ struct ShopScreen::Impl {
       }
       default: break;
     }
+    return {slot, mul, dy, colour_mode, jp_effective};
+  }
+  // The PS1 width of `str` (one line) in style `style`: RT's font and scale in the RDE fonts.
+  float text_width(int style, const std::u32string& str) {
+    const TextStyle resolved = text_style(style, str);
+    const float scale = font::slot(resolved.slot).scale * resolved.mul;
+    fonts.prepare(resolved.slot, str);
+    return fonts.measure(resolved.slot, str, scale) / 2.5f;
+  }
+  void RT(int style, float x, float y, const std::u32string& str, u32 col = 0x808080, int align_override = -1) {
+    if (str.empty()) return;
+    const auto [slot, mul, dy, colour_mode, jp_effective] = text_style(style, str);
     // Played from the discs: the disc's menu font at one font pixel per PS1 pixel, its pen at the PS1 point (no RDE nudges).
     const bool disc_font = fonts.ps1();
     if (colour_mode == Mode::Centre && (col & 0xFFFFFF) == 0x909090 && !disc_font) col = 0x808080;
@@ -956,6 +990,40 @@ struct ShopScreen::Impl {
     const float bob = static_cast<float>((frames / 4) % 5);
     const float arrow_y = up ? y - bob : y + bob;
     if (Tex* tex = texs.roll(ps1_on())) Img(tex, SX(x), SY(arrow_y), SX(9), SY(5), 52.0f / 96, up ? 0.5f : 0.0f, 88.0f / 96, up ? 0.0f : 0.5f);
+  }
+  // Detail panel tweaks: an info panel's description box. `paragraphs` in style `style` wrapped at x kDescRight, `rows` rows from
+  // (x, y) kDescPitch apart, scrolled by desc_text (the position kept from item to item); the arrows on the panel's right edge as the
+  // lists' sit on theirs, at `up_y` / `down_y`.
+  static constexpr float kDescRight = 0x142 + 156, kDescPitch = 16, kDescArrowX = 494;
+  // The element panel's box: the vanilla description's two rows above the counts; the goods panels' four (the three description slots
+  // and one more).
+  static constexpr int kElementDescRows = 2, kGoodsDescRows = 4;
+  void desc_rows(const std::vector<std::u32string>& paragraphs, int style, float x, float y, int rows, float up_y, float down_y) {
+    const auto measure = [&](std::u32string_view str) { return text_width(style, std::u32string(str)); };
+    std::vector<TextLine> lines;
+    for (const std::u32string& paragraph : paragraphs)
+      if (!paragraph.empty())
+        for (TextLine& line : wrap_spans({{paragraph}}, kDescRight - x, measure)) lines.push_back(std::move(line));
+    desc_text.show(std::move(lines), rows);
+    for (int row = 0; row < rows; ++row) {
+      const size_t index = static_cast<size_t>(desc_text.top() + row);
+      if (index >= desc_text.lines().size()) break;
+      std::u32string shown;
+      for (const TextSpan& span : desc_text.lines()[index]) shown += span.text;
+      RT(style, x, y + kDescPitch * static_cast<float>(row), shown);
+    }
+    if (desc_text.more_above()) scroll_arrow(kDescArrowX, up_y, true);
+    if (desc_text.more_below()) scroll_arrow(kDescArrowX, down_y, false);
+  }
+  // A goods info panel's description (the smith's trade-in, the trading post): waa_spec row item * 3 at (x, 0x5E), style 0x8F, one
+  // entry with its own line breaks; with Detail panel tweaks the item's three rows in the description box.
+  void goods_description(int item, int x) {
+    if (desc.enabled) {
+      desc_rows({join_rows({table_row("waa_spec", item * 3), table_row("waa_spec", item * 3 + 1), table_row("waa_spec", item * 3 + 2)})},
+                0x8F, static_cast<float>(x), 0x5E, kGoodsDescRows, 73, 147);
+      return;
+    }
+    if (const std::string spec = table_row("waa_spec", item * 3); !trim(spec).empty()) RT(0x8F, static_cast<float>(x), 0x5E, spec);
   }
   // Colour TIM of the element plate per colour index 0..5 (green, white, black, red, yellow, blue).
   static constexpr int kPlateTim[6] = {9, 12, 10, 11, 13, 8};
@@ -1342,15 +1410,30 @@ struct ShopScreen::Impl {
     // description: one entry, sysmes 0x1A row id*3+1 at (0x13E, 0x72), style 0x7B (row id*3+2 is never drawn).
     // Consumables (0x61..0x7D, or a mod's element record past the vanilla ones with a consumable stack; not JP) use 0xBA = 0x7B plus the
     // "(Consum.)" label at canvas (791, Y) with its own scale.
+    // Detail panel tweaks: the status chance line and both rows in the description box; ConsumIcon draws the label as the x1 icon.
     const bool consum = ((id >= 0x61 && id <= 0x7D) || (id >= data::kVanillaElemRecs && rules && rules->el_stack(id))) && lang_index() != 5;
-    if (!texs.hd()) disc_description(element_description(id), 0x13E);
-    else if (const std::string description = element_description(id); !description.empty())
+    if (desc.enabled) {
+      std::vector<std::u32string> paragraphs;
+      if (const data::ElemRec* record = rules ? rules->elem(id) : nullptr; record && desc.status_chance)
+        paragraphs.push_back(status_chance_line(*record, lang_tables, lang));
+      const auto row = [&](int line) {
+        const std::string* found = lang_tables.sysmes((0x1Au << 16) | static_cast<u32>(id * 3 + line), lang);
+        return found ? *found : std::string();
+      };
+      paragraphs.push_back(join_rows({row(1), row(2)}));
+      desc_rows(paragraphs, consum ? 0xBA : 0x7B, 0x13E, 0x72, kElementDescRows, 0x72 - 5, 0x72 + kDescPitch * kElementDescRows - 6);
+    } else if (!texs.hd()) {
+      disc_description(element_description(id), 0x13E);
+    } else if (const std::string description = element_description(id); !description.empty()) {
       RT(consum ? 0xBA : 0x7B, 0x13E, 0x72, description);
+    }
     if (consum && texs.hd()) {
       static const char* const kLbl[5] = {"(Consum.)", "(consommable)", "(consumabile)", "(Einweg)", "(consumible)"};
       static const float kY[5] = {214, 219, 219, 217, 216.5f}, kS[5] = {0.335f, 0.3f, 0.3f, 0.306f, 0.33f};
       const int lang_idx = std::clamp(lang_index(), 0, 4);
-      const std::u32string label = utf32(kLbl[lang_idx]);
+      const std::u32string name = desc.enabled && desc.consum_icon ? element_name(id) : std::u32string();
+      const bool icon = !name.empty() && (name[0] == U'α' || name[0] == U'γ');
+      const std::u32string label = icon ? std::u32string(1, name[0]) : utf32(kLbl[lang_idx]);
       fonts.prepare(font::kBn, label);
       Cmd cmd;
       cmd.kind = Cmd::Text;
@@ -1538,7 +1621,7 @@ struct ShopScreen::Impl {
     if (strip_top + kStripRows < strip_rows()) scroll_arrow(497, 408, false);
   }
   // The party strip: rows of 11 characters (GameState::roster_at), 4 shown from strip_top; the game's 44 fill it exactly, the
-  // characters mods add follow in more rows (L2 / R2 scroll a row, arrows at the edge).
+  // characters mods add follow in more rows (L2 / R2, the right stick or ScrollUp / ScrollDown scroll a row, arrows at the edge).
   static constexpr int kStripColumns = 11, kStripRows = 4;
   int strip_top = 0;
   // L2 / R2 held on the last poll (a scroll per press).
@@ -1834,8 +1917,7 @@ struct ShopScreen::Impl {
         count(0xA1, shop::equipped_copies(*gs, item));
         count(0xB3, gs->item_count(item));
         // description: one entry waa_spec row item * 3 at (0x142, 0x5E), style 0x8F (the 0x6E / 0x7E slots stay empty)
-        const std::string spec = table_row("waa_spec", item * 3);
-        if (!trim(spec).empty()) RT(0x8F, usa ? 0x12E : 0x142, 0x5E, spec);
+        goods_description(item, usa ? 0x12E : 0x142);
       }
     }
     compare_panel(item);
@@ -2098,8 +2180,7 @@ struct ShopScreen::Impl {
     Frame(145, 0x146, 200);
     const int goods = trade_goods();
     // Description: waa_spec row goods * 3 at (0x142, 0x5E), style 0x8F.
-    if (goods > 0)
-      if (const std::string spec = table_row("waa_spec", goods * 3); !trim(spec).empty()) RT(0x8F, 0x142, 0x5E, spec);
+    if (goods > 0) goods_description(goods, 0x142);
     // "No. in Stock"
     RT(1, 0x142, 0xA6, ss(0x801DF73C));
     RT(1, 0x1DC, 0xA7, texs.hd() ? utf32(ss(0x801DF735)) : unit(0x801DF734));
@@ -2365,6 +2446,7 @@ void ShopScreen::set_wide_columns(float canvas_columns, float layout_columns) {
 }
 void ShopScreen::set_custom_names(const std::map<int, std::u32string>* names) { impl_->custom_names = names; }
 void ShopScreen::set_equip_compare(bool on) { impl_->compare.on = on; }
+void ShopScreen::set_description_options(const DescriptionOptions& options) { impl_->desc = options; }
 void ShopScreen::set_stock_map(shop::StockMap map) { impl_->shop_data.stock_map = std::move(map); }
 void ShopScreen::set_sfx(std::function<void(int)> fn) { impl_->sfx_fn = std::move(fn); }
 void ShopScreen::open(GameState& state, ShopKind kind, int shop_id) { impl_->open(state, kind, shop_id); }
