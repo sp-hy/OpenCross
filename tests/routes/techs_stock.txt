@@ -1,0 +1,72 @@
+# Techs in the element stock: Allocate for Serge, the stock list walked down a row at a time with a screenshot of each (the row's
+# plate colour and the description box). The forged save's stock holds only Kid's, Karsh's and Luccia's techs and a Tablet (a consumable:
+# "Single Ally (Consum.)"), one row each; then Serge's grid cell holding his tech Dash & Slash (techs_stock.prep.ps1).
+0 wait flow title 300
+- wait movie start 300
+- tap confirm
+- wait movie end 300
+- wait 150
+- tap confirm
+- wait 60
+- tap down                            # Continue
+- wait 10
+- tap confirm
+- wait flow slots 300
+- wait 20
+- tap confirm                         # Slot 1 (no page files)
+- wait 20
+- tap right                           # file 04
+- wait 6
+- tap right
+- wait 6
+- tap right
+- wait 6
+- tap right
+- wait 6
+- tap confirm
+- wait flow field 600
+- wait room opa_b04f 600
+- mash until idle 1 3000              # the beach's arrival lines
+- request menu
+- wait menu open 300
+- wait 20
+- tap down                            # Elements
+- wait 10
+- tap confirm
+- wait 60
+- tap down                            # Allocate
+- wait 10
+- tap confirm
+- wait 60
+- tap confirm                         # Serge
+- wait 60
+- tap down
+- wait 10
+- tap down                            # the first stock row
+- wait 10
+- screenshot ts_01.png
+- tap down
+- wait 10
+- screenshot ts_02.png
+- tap down
+- wait 10
+- screenshot ts_03.png
+- tap down
+- wait 10
+- screenshot ts_04.png
+- tap up
+- wait 10
+- tap up
+- wait 10
+- tap up
+- wait 10
+- tap up
+- wait 10
+- tap up                              # Remove All
+- wait 10
+- tap left                            # the grid, level 1 cell 0 (Tablet)
+- wait 20
+- tap down                            # cell 1: Serge's Dash & Slash, a tech in a grid cell
+- wait 20
+- screenshot ts_05.png
+- quit

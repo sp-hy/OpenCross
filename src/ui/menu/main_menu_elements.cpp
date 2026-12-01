@@ -7,6 +7,7 @@
 #include "platform/config.h"
 #include "ui/menu/menu_common.h"
 #include "ui/menu/ps1_art.h"
+#include "ui/shop/shop_logic.h"
 
 namespace oc::ui {
 
@@ -487,9 +488,42 @@ Tex* MainMenu::Impl::plate_tex(int tile) {
   return texs.load(path);
 }
 
-// Element info lines of the Elements screens from x: "Lv", the level, plus-minus and the level reach, then the target text (description
-// line 0, e.g. "Single Ally (Consum.)") at y0, wrapped at a space onto the next line (x, y0 + 18) when it would pass x 462; the two
-// description lines at y1 (+ pitch).
+// The target text of the Elements screens' info line, built from the element record, never from the description's row 0 (which reads
+// "Tech - Single Enemy" for a tech, or "Modify Field (Consum.)" for a trap): record byte +4 bit 0x04 = "Self", else the side and all /
+// single as the shop reads them (shop::element_target_word), as the menu text's target pairs, or its side and range words joined where a
+// table has no pair. A consumable (MenuRules::el_stack) adds the language's tag, the closing parenthesis group of its description row 0
+// ("(Consum.)", none in Japanese).
+std::string MainMenu::Impl::element_target(int id) {
+  const data::ElemRec* record = rules->elem(id);
+  if (!record) return {};
+  const u8 flags = record->raw[4];
+  std::string target;
+  if (flags & 0x04) {
+    target = menu_str(0x801F2A04, "Self");
+  } else {
+    const shop::TargetWord word = shop::element_target_word(flags);
+    const int side = static_cast<int>(word.side);
+    const bool enemy = word.side != shop::TargetSide::Ally, ally = word.side != shop::TargetSide::Enemy;
+    // Columns in TargetSide order: enemy, ally, both.
+    static constexpr u32 kPair[2][3] = {{0x801F29C9, 0x801F29CA, 0x801F29CB}, {0x801F29D1, 0x801F29D2, 0x801F29D3}};
+    static const char* const kEnglish[2][3] = {{"Single Enemy", "Single Ally", "Single Ally/Enemy"}, {"All Enemies", "All Allies", "All Enemies/Allies"}};
+    target = menu_str(kPair[word.all][side], "");
+    if (target.empty()) {
+      const std::string parts = (enemy ? menu_str(0x801F29B8, "") : "") + (ally ? menu_str(0x801F29C0, "") : "") + menu_str(word.all ? 0x801F29D0 : 0x801F29C8, "");
+      target = parts.empty() ? kEnglish[word.all][side] : parts;
+    }
+  }
+  if (rules->el_stack(id)) {
+    const std::string* row = lt.sysmes((0x1Au << 16) | static_cast<u32>(id * 3), lang);
+    const std::string row0 = row ? trim(*row) : std::string();
+    if (const size_t open = row0.rfind('('); open != std::string::npos && row0.back() == ')') target += " " + row0.substr(open);
+  }
+  return target;
+}
+
+// Element info lines of the Elements screens from x: "Lv", the level, plus-minus and the level reach, then the target text (element_target,
+// e.g. "Single Ally (Consum.)") at y0, wrapped at a space onto the next line (x, y0 + 18) when it would pass x 462; the two description
+// lines (rows 1 and 2) at y1 (+ pitch).
 void MainMenu::Impl::element_info(int id, float x, float y0, float y1, float pitch) {
   constexpr float kRel = 0.97f, kRightEdge = 462, kWrapPitch = 18;
   // The JP disc lays the line out in the console font's cells, 28 pixels further right (its frame stands 27 further right): the level's
@@ -509,7 +543,7 @@ void MainMenu::Impl::element_info(int id, float x, float y0, float y1, float pit
     TP(x + cols.sign, y0, U"\u00B1", kName, kRel);
     Digits(x + cols.reach, y0, padded_number(record->raw[0x12] & 0xF, 1), 16, kName);
   }
-  const std::string target = description(0);
+  const std::string target = element_target(id);
   size_t cut = target.size();
   while (cut != std::string::npos && cut > 0 && twp(utf32(target.substr(0, cut)), kRel) > kRightEdge - x - cols.target)
     cut = target.rfind(' ', cut - 1);
@@ -523,10 +557,11 @@ void MainMenu::Impl::element_info(int id, float x, float y0, float y1, float pit
 
 // ---- element grid: grid half on the left, stock list + description on the right
 // Colour index of an element for the plates / minimap: 0..5 = green, white, black, red, yellow, blue; 7 = multi; -1 none.
-// Fixed elements (pgdat flag 0x200) take the member's innate colour.
+// Fixed elements (pgdat flag 0x200) take the member's innate colour; `character` -1 = the record's own colour (the Allocate stock list
+// draws a tech in its record's colour, whoever looks at it).
 int MainMenu::Impl::colour_index(int character, int id) const {
   if (id <= 0) return -1;
-  const int bit = rules->el_fixed(id) ? gs->innate(character) : rules->el_colour(id);
+  const int bit = character >= 0 && rules->el_fixed(id) ? gs->innate(character) : rules->el_colour(id);
   if ((bit & 0xFC) == 0xFC) return 7;
   int colour = -1;
   for (int bit_index = 2; bit_index < 8; ++bit_index)
@@ -700,7 +735,7 @@ void MainMenu::Impl::build_grid() {
     }
     const auto& stack = gs->slot.elements[static_cast<size_t>(list[static_cast<size_t>(idx)])];
     if (element_dim(character, stack.id)) col = ps1_colour(0x404040);
-    plate(character, stack.id, 275, yp);
+    plate(-1, stack.id, 275, yp);
     const std::u32string nm = element_name(stack.id);
     const float rel = fit_rel(nm, 124, 0.9f);
     TP(301.0f + (128.0f - twp(nm, rel)) * 0.5f, yt, nm, col, rel);
@@ -732,8 +767,9 @@ void MainMenu::Impl::build_grid() {
   if (focus == 0 && (prompt != GridPrompt::None || list_cur < 2)) {
     grid_help(character);
   } else {
+    // Any id with a record, techs included (a tech in the grid or returned to the stock): the game describes them as elements.
     const int id = focus == 1 ? gs->cell_element(character, cell_row, cell_col) : list_element(list_cur);
-    if (rules->is_element(id)) {
+    if (rules->elem(id)) {
       // The JP disc puts the description 4 pixels higher.
       element_info(id, 260, 344, font_build(face_gn, import::Ps1Font::Build::Console) ? 380.0f : 384.0f, 19.5f);
       if (rules->el_innate_only(id)) {
