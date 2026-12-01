@@ -580,6 +580,8 @@ The camera takes W A S D Q E and the pad sticks, triggers and left stick click a
 | SelectRight | J | E | R1 |
 | SlowSpeed | F1 | unbound | L2 |
 | FastSpeed | F2 | unbound | R2 |
+| ScrollUp (OpenCross: a description box, `rules/menus.md` 19) | Page Up | unbound | right stick up |
+| ScrollDown | Page Down | unbound | right stick down |
 | Start (fixed) | Space | | Start |
 | Select (fixed) | K | | Back |
 | Chat (fixed, multiplayer) | T | | |

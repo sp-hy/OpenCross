@@ -23,6 +23,8 @@ constexpr Binding kBindings[static_cast<int>(Action::Count)] = {
     {{SDL_SCANCODE_J, SDL_SCANCODE_E}, {0x4A, 0x45}},
     {{SDL_SCANCODE_F1, 0}, {0x70, 0}},
     {{SDL_SCANCODE_F2, 0}, {0x71, 0}},
+    {{SDL_SCANCODE_PAGEUP, 0}, {0x21, 0}},
+    {{SDL_SCANCODE_PAGEDOWN, 0}, {0x22, 0}},
 };
 
 const Binding& binding(Action action) { return kBindings[static_cast<int>(action)]; }

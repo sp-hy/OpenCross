@@ -33,6 +33,7 @@ void MainMenu::Impl::update_equip(const Nav& nav) {
     eslot = eq_cur = eq_scroll = 0;
   }
   const int character = cur_char();
+  if (desc.enabled) eq_text.move(nav.scroll);
   if (!eq_list) {
     if (nav.up) eslot = wrap(eslot - 1, 5), sfx(1);
     if (nav.down) eslot = wrap(eslot + 1, 5), sfx(1);
@@ -236,6 +237,10 @@ void MainMenu::Impl::build_equip() {
   // description box (frame 0x36 large: 236x88 at (253,332)) with the waa_spec lines at (268, 340 + 16 l)
   Frame(0x36, 253, 332, kWhite, nullptr, nullptr, true);
   const int item = eq_list ? under.item : gs->equipped(character, eslot);
+  if (desc.enabled) {
+    equip_description(item);
+    return;
+  }
   if (item <= 0) return;
   if (!ps1_text()) {
     for (int ln = 0; ln < 3; ++ln) {
@@ -255,6 +260,21 @@ void MainMenu::Impl::build_equip() {
       start = end + 1;
     }
   }
+}
+
+// Detail panel tweaks: the piece's three waa_spec rows as one paragraph (join_rows: the game's hard line breaks fitted its own box),
+// wrapped to the box in its text (equip_layout) and scrolled by line (desc_box), the position kept from piece to piece.
+void MainMenu::Impl::equip_description(int item) {
+  const DescLayout& layout = equip_layout();
+  std::vector<TextLine> lines;
+  if (item > 0) {
+    std::vector<std::string> spec;
+    for (int ln = 0; ln < 3; ++ln) spec.push_back(table_row("waa_spec", item * 3 + ln));
+    if (const std::u32string paragraph = join_rows(spec); !paragraph.empty())
+      lines = wrap_spans({{paragraph}}, kDescRight - 268, [&](std::u32string_view str) { return twp(std::u32string(str), layout.rel); });
+  }
+  eq_text.show(std::move(lines), layout.rows);
+  desc_box(eq_text, 268, layout);
 }
 
 // One description row of a key item at PS1 (x, y). A row may hold several lines (split at '\n', a '\r' is dropped), kLinePitch rows

@@ -17,6 +17,7 @@
 #include "platform/window.h"
 #include "render/sprite_batch.h"
 #include "render/text_batch.h"
+#include "ui/description_text.h"
 #include "ui/dialogue_box.h"  // ArtMode
 #include "ui/menu/game_state.h"
 #include "ui/shop/shop_logic.h"
@@ -51,6 +52,8 @@ class ShopScreen {
   void set_custom_names(const std::map<int, std::u32string>* names);
   // [Enhancements] EquipCompare: the blacksmith's lists and the trading post's equipment goods show the gear compare panel.
   void set_equip_compare(bool on);
+  // Detail panel tweaks (feature kDetailedDescriptions): the element and goods info panels reflow and scroll their description.
+  void set_description_options(const DescriptionOptions& options);
   // The randomizer's stock (shop::ShopData::stock_map); an empty function = the shops' own rows.
   void set_stock_map(shop::StockMap map);
   // Sound hook: 1 cursor, 8 confirm, 6 cancel, 0x18 denied, 5 bought/sold, 0xBF forged/broken down, 0x1B traded.

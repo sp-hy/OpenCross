@@ -35,10 +35,22 @@ constexpr std::array<Setting, 7> kRandomizerSettings = {{
     {"StartElements", 0, 0, 1, "Starting elements (New Game)"},
 }};
 
-// Party swap, the party screen tweaks and the randomizer work on the game as shipped (addons). The mod UI and model source ops have no setting: a mod's
-// own scripts use them (and check the level first), and name them in Requires (mod kits). So does the button panel: the engine's own
-// correction of kji_b01i uses it for the story's code machine, and a mod's script can use it for a code of its own.
-constexpr std::array<Feature, 7> kFeatures = {{
+// Detail panel tweaks (ui/scroll_text.h): the description boxes of the equipment, element, shop and battle element screens show their
+// whole text reflowed to the box, scrolled by line. StatusChance adds a line with the chance of an element's statuses (ui/description_text.h);
+// ConsumIcon draws a consumable's "(Consum.)" as the x1 icon of its name. SmallText sets the equipment and Elements boxes in the small text,
+// 5 rows (without: the game's text size, 4 rows in the Elements box).
+constexpr std::array<Setting, 4> kDetailedDescriptionsSettings = {{
+    {"Enabled", 0, 0, 1, "Detail panel tweaks"},
+    {"StatusChance", 1, 0, 1, "Show hidden element effects"},
+    {"ConsumIcon", 0, 0, 1, "(Consum.) replaced by 1x/trap icons"},
+    {"SmallText", 0, 0, 1, "Smaller font, 5 rows of text"},
+}};
+
+// Party swap, the party screen tweaks, the randomizer and the detail panel tweaks work on the game as shipped (addons). The mod UI and model
+// source ops have no setting: a mod's own scripts use them (and check the level first), and name them in Requires (mod kits). So does the
+// button panel: the engine's own correction of kji_b01i uses it for the story's code machine, and a mod's script can use it for a code of
+// its own.
+constexpr std::array<Feature, 8> kFeatures = {{
     {kExtensionRange, 1, "", "Extension ops (FE C0-FE FF)", {}},
     {kPartySwap, 2, "PartySwap", "Party swap", kPartySwapSettings, true,
      "A Swap command in battle: the acting character trades places with a reserve member. The party comes back after the battle unless "
@@ -57,6 +69,11 @@ constexpr std::array<Feature, 7> kFeatures = {{
     {kRandomizer, 1, "Randomizer", "Randomizer", kRandomizerSettings, true,
      "Shuffles what chests, enemies and shops hold, and optionally the encounters and the starting gear, from a seed. Nothing goes into "
      "your saves: switch it on or off at any time."},
+    {kDetailedDescriptions, 1, "DetailedDescriptions", "Detail panel tweaks", kDetailedDescriptionsSettings, true,
+     "The description panels of the equipment, element, shop and battle element screens wrap their text to fit the box. If the text "
+     "exceeds the box, it becomes scrollable with the right stick or the keyboard's Page Up and Page Down. Additional toggles include: "
+     "display hidden element effects, a smaller font size that allows for showing 5 lines at once, and hiding the (Consum.) tag in favor "
+     "of a symbol added to the first line."},
 }};
 
 std::string_view trim(std::string_view text) {

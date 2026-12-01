@@ -549,3 +549,29 @@ Only places that already show a colour get an icon; nothing else changes:
 | Element shop, trading post offer list | the left end of every element row plate |
 
 The icon of a row sits 15 layout units from the plate's left edge, inside the plate's rounded cap, clear of the centred name. An icon that would cross the clip of the sliding grid strip is not drawn. The 5 x 3 member-card minimap has no icons (a cell is 12 x 6 canvas units).
+
+## 19. Detail panel tweaks
+
+The addon `DetailedDescriptions` (`formats/mods.md` section 8, off by default; an OpenCross addition) gives the description boxes the whole of their text. The game draws a description's rows as they are stored, with the hard line breaks that fitted its own boxes, and leaves some rows out (the element shop never draws an element's third row). With the addon every box joins the rows into one paragraph (`ui::join_rows`: a line break or a row end becomes a space, none after a hyphen or next to Japanese text), wraps it at spaces (never before a percent sign), or next to any kana, kanji or full-width character (never before closing punctuation, ％, a small kana or ー, never after an opening bracket, never inside a full-width number), to the box's width in the box's own font, and shows as many lines as the box has rows. A longer text scrolls a line at a time with the right stick or the ScrollUp / ScrollDown keys (Page Up / Page Down, `tools.md` 4.3), auto-repeating while held. The box's scroll arrows (the menus' roll sprite) show at its right edge when there is more above or below, and the position is kept from item to item, clamped to the new text (`ui::ScrollText`); each opening of the menu or a shop, and each battle, starts at the top. While the forge's party strip scrolls (more rows than it shows), the same keys scroll the strip, with or without the addon.
+
+| Screen | Box | What it holds |
+|---|---|---|
+| Equip | the description box from x 268 (below) | the piece's three `waa_spec` rows |
+| Elements: Use list and Allocate (list and grid) | the same box from x 260 (below) | the element's line ("Lv", the level, plus-minus and the level reach, then the target text, row 0), the status chance (below), the grid's innate-colour caption, then rows 1 and 2 |
+| Element shop (Buy, Sell) | the info panel, 2 rows 16 apart from (0x13E, 0x72), style 0x7B | the status chance, then rows 1 and 2 (the level row, target word and innate note stay where they are) |
+| Blacksmith Sell, trading post goods | the info panel, 4 rows 16 apart from (0x142, 0x5E), style 0x8F | the item's three `waa_spec` rows |
+| Battle element menu | the description window, 3 rows 13 apart from y 0x10, style 1 (`rules/battle.md` 6.12) | row 0 (the target text), the status chance, then rows 1 and 2 |
+
+The menus' box (frame 0x36 at (253, 332), 236 x 88) keeps the game's text size unless `SmallText` is on:
+
+| Setting | Equip | Elements |
+|---|---|---|
+| `SmallText` off (default) | 5 rows 16 apart from y 340 at 0.74, the game's `waa_spec` text | 4 rows at 0.97, the game's element text, from the game's line to its last description row: y 342 to 398 on the Use list, 344 to 403.5 on the Allocate screens |
+| `SmallText` on | 5 rows 15 apart from y 340 at 0.74 | the same as Equip |
+
+Two more settings change what the element boxes show:
+
+* `StatusChance` (on by default): a line "`<percent>` `<status>`" (`20% Poison`; the percentage as the language writes it: a space before the sign in French and German, `20 %`, full-width digits and sign in Japanese, `２０％`, as the game's own text writes one; a line never breaks inside such a number or before its sign) for an element whose effect rolls the statuses of its record (+0x18, the low status word) at the record's percent (+0xA): the battle modes 0, 2, 7, 14, 15, 32, 33 and 40, and mode 1 unless it cures (+0xE bit 0; `rules/battle.md` section 6). Several statuses are joined with " / ". A status is named by its `cmnmes` row (the Japanese name as the key, the language's column), as the battle's status plates name it (6.6 there); a status the game has no name for (KO, the colour seals, Infoscope's) is left out, and an element with no named status gets no line. Elements whose percent is a gate for other statuses (modes 10, 13, 36) get none either.
+* `ConsumIcon` (off by default): a consumable's or trap's "(Consum.)" is drawn as the icon its name starts with (α U+03B1 for a consumable, γ U+03B3 for a trap, the list's icon), in the target text of the Elements and battle boxes and in place of the element shop's "(Consum.)" label. Japanese has no such tag, so there it changes nothing.
+
+Played from the PS1 discs the addon is off (`App::description_options`): the discs' bitmap fonts and their own panel layouts keep the game's rows.

@@ -18,6 +18,8 @@
 #include "ui/menu/menu_model.h"
 #include "ui/menu/use_flow.h"
 #include "ui/menu/ps1_art.h"
+#include "ui/description_text.h"
+#include "ui/scroll_text.h"
 
 using namespace oc;
 using namespace oc::ui;
@@ -733,6 +735,80 @@ void test_localized_path() {
 }
 }  // namespace
 
+// Wrapped spans: lines break at spaces to the width, a span's colour stays with its words, an over-long word gets its own line. Description
+// rows join into one paragraph (hard breaks and rows; a hyphen joins without a space). The scroll position stays inside the lines and is
+// kept for the next text: a shorter one shows from its own last top, and the position comes back for a longer one after it.
+void test_scroll_text() {
+  const auto measure = [](std::u32string_view str) { return static_cast<float>(str.size()); };
+  const std::vector<TextLine> lines = wrap_spans({{U"Keen", 7}, {U": the weapon's ATK +25 %"}}, 12, measure);
+  CHECK(lines.size() == 3);
+  CHECK(lines[0].size() == 2 && lines[0][0].text == U"Keen" && lines[0][0].colour == 7 && lines[0][1].text == U": the");
+  CHECK(lines[1].size() == 1 && lines[1][0].text == U"weapon's ATK" && lines[2][0].text == U"+25 %");
+  CHECK(wrap_spans({}, 12, measure).size() == 1 && wrap_spans({{U"Extraordinarily long"}}, 5, measure).size() == 2);
+  CHECK(join_rows({"Blasts foe with high-\npressure water stream", "", "(Initial equipment.)\r"}) ==
+        U"Blasts foe with high-pressure water stream (Initial equipment.)");
+  CHECK(join_rows({"", " "}).empty());
+  // Japanese: rows join without a space, a line breaks between any two characters but never before 。 or after 「.
+  CHECK(join_rows({"てきの", "HPをへらす"}) == U"てきのHPをへらす");
+  const std::vector<TextLine> jp = wrap_spans({{U"みかたのＨＰをかいふくする。「どく」をなおす"}}, 6, measure);
+  CHECK(jp.size() == 4 && jp[0][0].text == U"みかたのＨＰ" && jp[1][0].text == U"をかいふくす" && jp[2][0].text == U"る。「どく」" &&
+        jp[3][0].text == U"をなおす");
+  const std::vector<TextLine> bracket = wrap_spans({{U"あいうえお「か」"}}, 6, measure);
+  CHECK(bracket.size() == 2 && bracket[0][0].text == U"あいうえお" && bracket[1][0].text == U"「か」");
+  // A full-width number and its percent sign stay on one line.
+  const std::vector<TextLine> chance = wrap_spans({{U"あいうえ２０％ どく"}}, 6, measure);
+  CHECK(chance.size() == 2 && chance[0][0].text == U"あいうえ" && chance[1][0].text == U"２０％ どく");
+  // A percent sign never starts a line, also across the space French and German write before it.
+  const std::vector<TextLine> spaced = wrap_spans({{U"Chance 50 %"}}, 9, measure);
+  CHECK(spaced.size() == 2 && spaced[0][0].text == U"Chance" && spaced[1][0].text == U"50 %");
+  ScrollText box;
+  const std::vector<TextLine> seven(7), six(6), three(3);
+  box.show(seven, 5);
+  CHECK(box.top() == 0 && !box.more_above() && box.more_below());
+  box.move(1);
+  box.move(5);
+  CHECK(box.top() == 2 && box.more_above() && !box.more_below());
+  box.show(six, 5);
+  CHECK(box.top() == 1 && !box.more_below());
+  box.show(three, 5);
+  CHECK(box.top() == 0 && !box.more_above() && !box.more_below());
+  box.show(seven, 5);
+  CHECK(box.top() == 2);
+  box.show(six, 5);
+  box.move(-1);
+  box.show(seven, 5);
+  CHECK(box.top() == 0);
+}
+
+// Detail panel tweaks' added texts: the status chance of a mode that rolls the record's statuses, named by cmnmes in the language
+// (the plates' English word where the table has no row), nothing for a curing mode 1, a gate mode or a 0 % chance; a consumable's
+// "(Consum.)" becomes the x1 icon of its name, other targets stay.
+void test_description_text() {
+  import::LangTables tables;
+  tables.set_table("cmnmes", "key\ten\tfr\n毒\tPoison\tEmpoisonnement\n");
+  data::ElemRec record;
+  record.raw[0x7] = 0;
+  record.raw[0xA] = 15;
+  record.raw[0x18] = 0x11;
+  // The percentage as each language writes it: a space before the sign in French and German, full-width in Japanese.
+  CHECK(status_chance_line(record, tables, import::Lang::Fr) == U"15 % Empoisonnement / Sprain");
+  CHECK(status_chance_line(record, tables, import::Lang::Jp) == U"１５％ 毒 / ねんざ");
+  record.raw[0x7] = 1;
+  CHECK(status_chance_line(record, tables, import::Lang::En) == U"15% Poison / Sprain");
+  record.raw[0xE] = 1;
+  CHECK(status_chance_line(record, tables, import::Lang::En).empty());
+  record.raw[0x7] = 10;
+  CHECK(status_chance_line(record, tables, import::Lang::En).empty());
+  record.raw[0x7] = 0;
+  record.raw[0xA] = 0;
+  CHECK(status_chance_line(record, tables, import::Lang::En).empty());
+  CHECK(consum_icon_target(U"Single Ally (Consum.)", U"αTablet") == U"Single Ally α");
+  CHECK(consum_icon_target(U"Single Ally (Consum.)", U"Tablet") == U"Single Ally (Consum.)");
+  CHECK(consum_icon_target(U"All Enemies", U"βBomb") == U"All Enemies");
+  CHECK(consum_icon_target(U"All Enemies (Consum.)", U"γInferno") == U"All Enemies γ");
+  CHECK(consum_icon_target(U"Single Enemy (Ranged)", U"βSlash") == U"Single Enemy (Ranged)");
+}
+
 // The Use screen's state machine: the party cursor clamps, Left opens a roster of all 44
 // characters whose cursor character stands in for slot 0, a refusal changes nothing, a use with copies left returns to the same target after
 // 6 ticks, the last copy returns to the list with the cursor kept, and the cursor may rest on a blank list row.
@@ -844,6 +920,8 @@ int main() {
   test_equip();
   test_use_and_options();
   test_use_flow();
+  test_scroll_text();
+  test_description_text();
   if (failures) {
     std::printf("%d failure(s)\n", failures);
     return 1;

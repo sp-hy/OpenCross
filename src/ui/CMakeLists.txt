@@ -32,6 +32,10 @@ add_library(oc_ui STATIC
   disc_prompt.cpp
   retry_prompt.h
   retry_prompt.cpp
+  scroll_text.h
+  scroll_text.cpp
+  description_text.h
+  description_text.cpp
   menu/game_state.h
   menu/game_state.cpp
   menu/use_flow.h

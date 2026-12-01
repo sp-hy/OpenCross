@@ -108,6 +108,7 @@ Key names for `key` and `tap`:
 | `triangle` | I (first Menu binding) |
 | `item` | F (first Item binding) |
 | `select` | K |
+| `scrollup`, `scrolldown` | Page Up / Page Down (a description box's scroll keys) |
 | `start`, `space` | Space |
 | `escape` | Escape |
 | `a`..`z` | the letter key |

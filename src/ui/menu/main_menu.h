@@ -24,6 +24,7 @@
 #include "save/collection.h"
 #include "save/oc_saves.h"
 #include "ui/dialogue_box.h"  // ArtMode
+#include "ui/description_text.h"
 #include "ui/dialogue_log_view.h"
 #include "ui/menu/achievements_info.h"
 #include "ui/menu/extras.h"
@@ -90,6 +91,8 @@ class MainMenu {
   void set_collection(const save::Collection* collection);
   // The record pages show every entry as met, defeated and with all its loot received.
   void set_records_show_all(bool on);
+  // Detail panel tweaks (feature kDetailedDescriptions): the equipment and Elements description boxes reflow and scroll their text.
+  void set_description_options(const DescriptionOptions& options);
   // The Bestiary page's numbers and places; null (the default) shows the page's wait line. Must outlive the menu.
   void set_enemy_order(const data::BestiaryOrder* order);
   // [Game] GridPresets: the grid editor's Save Preset / Load Preset label pair, kept in the GRID chunk of `collection` (null = the pair

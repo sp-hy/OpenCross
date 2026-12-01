@@ -496,6 +496,11 @@ void App::init_saves() {
   oc_saves.set_ext_host(&ext_host);
 }
 
+ui::DescriptionOptions App::description_options() const {
+  return {features.enabled(features::kDetailedDescriptions) && !platform::disc_mode(), features.value(features::kDetailedDescriptions, "StatusChance") != 0,
+          features.value(features::kDetailedDescriptions, "ConsumIcon") != 0, features.value(features::kDetailedDescriptions, "SmallText") != 0};
+}
+
 void App::init_menus() {
   if (!flow_ready) return;
   const ui::ArtMode art = platform::art_is_hd(config.art_mode) ? ui::ArtMode::Hd : ui::ArtMode::Original;
@@ -516,6 +521,7 @@ void App::init_menus() {
       menu.set_preview_name_lookup([this](const save::SaveSlot& data) { return flow.preview_name(data); });
       menu.set_mode(art);
       menu.set_portrait_set(config.portraits);
+      menu.set_description_options(description_options());
       menu.set_sfx(ui_sfx);
       menu.set_sfx_layer([this](int id, u32 mask) {
         if (sfx_ok) akao_sfx.play_menu(id, mask);
@@ -533,6 +539,7 @@ void App::init_menus() {
       shop.set_rules(&flow.machine().rules());
       shop.set_custom_names(&flow.machine().custom_names());
       shop.set_mode(art);
+      shop.set_description_options(description_options());
       shop.set_sfx(ui_sfx);
     }
     key_popup_ok = key_popup.init(ctx, files, sprites, menu_text);
@@ -633,6 +640,7 @@ void App::init_battle() {
       battle.set_bgm_remastered(config.bgm_source != "original");
       battle.set_auto(config.debug_battle_auto);
       battle.set_language(lang);
+      battle.set_description_options(description_options());
       battle.set_enemy_defeated_query([this](int monster_id) { return collection.enemy_defeated(monster_id); });
     } else {
       log::warn("battle view unavailable; field encounters will be skipped");
