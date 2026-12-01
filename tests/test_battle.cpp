@@ -7018,6 +7018,22 @@ void test_versus_state_hash() {
   CHECK(one.state_hash() != two.state_hash());
 }
 
+// A versus battle records TextEvents when its game asks for them, and the state hash leaves them out: a game with the Floating text addon
+// and one without stay in step.
+void test_versus_text_events() {
+  data::GameTables tables = make_tables();
+  ScriptedRng rng_on{Lo::Fallback::Lo}, rng_off{Lo::Fallback::Lo};
+  VersusBrain brain_on, brain_off;
+  Battle on{tables, rng_on, brain_on}, off{tables, rng_off, brain_off};
+  CHECK(on.start_versus(versus_side({make_member(0, "A")}), versus_side({make_member(3, "D")}), -1, kVersusOpeningStamina, true));
+  CHECK(off.start_versus(versus_side({make_member(0, "A")}), versus_side({make_member(3, "D")}), -1));
+  on.do_element(0, 2, 0, 3);
+  off.do_element(0, 2, 0, 3);
+  CHECK((on.events().back().texts == std::vector<TextEvent>{{TextEvent::Kind::Applied, 3, 0, 8, 0, false}}));
+  CHECK(off.events().back().texts.empty());
+  CHECK_EQ(on.state_hash(), off.state_hash());
+}
+
 // The battlefield comes from the ordinary scenes' backgrounds, the same one for the same seed.
 void test_versus_battlefield() {
   data::GameTables tables = make_tables();
@@ -7416,6 +7432,7 @@ int main() {
   test_versus_combo_techs();
   test_versus_side_codec();
   test_versus_state_hash();
+  test_versus_text_events();
   test_versus_battlefield();
   test_versus_pick_owner();
   test_versus_refused_element();

@@ -735,8 +735,6 @@ bool BattleView::fx_actor_busy() const {
 // bit 0 set is not drawn. The same ops' bit 0x100 (0x61 / 0x62 targets, 0x63 / 0x64 casters, 0x68 / 0x69 everyone) is the LIT flag
 // (fx_lit_), not a second hide bit.
 void BattleView::fx_set_hidden(bool caster_side, bool hidden) {
-  // The side is the party / the enemies; a versus battle's other party (units 3..5) is the enemies' side.
-  const auto near_side = [&](int unit) { return versus_ ? unit < battle::kPcSlots : bunit(unit).pc; };
   const bool cpc = near_side(std::max(0, act_.actor));
   std::vector<int> us;
   for (int i = 0; i < battle::kUnits; ++i)

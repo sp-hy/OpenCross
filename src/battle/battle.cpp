@@ -516,11 +516,12 @@ bool Battle::start(std::vector<PartyMember> party, int scene, const BattleOption
 // ------------------------------------------------------------------------------------------------ versus
 // Both parties are built as the field builds a party member, then healed and cleared: a versus battle is a sandbox. No scene record takes
 // part (no enemies, no boss flag, no off-stage units, every unit in reach of an all-target cast), and the cheats are off.
-bool Battle::start_versus(const VersusSide& side_a, const VersusSide& side_b, int battlefield, int opening_stamina) {
+bool Battle::start_versus(const VersusSide& side_a, const VersusSide& side_b, int battlefield, int opening_stamina, bool text_events) {
   for (const VersusSide* side : {&side_a, &side_b})
     if (side->party.empty() || side->party.size() > kPcSlots) return false;
   scene_ = -1;
   opt_ = {};
+  opt_.text_events = text_events;
   opt_.battlefield = battlefield;
   growth_ = {};
   growth_.counter = side_a.stars;

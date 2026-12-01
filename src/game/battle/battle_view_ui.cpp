@@ -1058,7 +1058,7 @@ void BattleView::float_label(int unit, int kind, int tone, std::u32string text, 
     return;
   }
   log::debug("battle: label unit {} kind {} number {} at tick {}", unit, bfloat::kKindKeys[static_cast<size_t>(kind)], number, tick_count_);
-  const bool pc = bunit(unit).pc;
+  const bool party = near_side(unit);
   FloatLabel label;
   label.text = std::move(text);
   auto rows = [&](bool panel) {
@@ -1074,7 +1074,7 @@ void BattleView::float_label(int unit, int kind, int tone, std::u32string text, 
   label.unit = unit;
   label.tone = tone;
   label.number = number;
-  if ((place & bfloat::kOnPanel) && pc && !shown(true)) {
+  if ((place & bfloat::kOnPanel) && party && !shown(true)) {
     // Flown at the panel as the numbers and labels over a unit are (panel_line_*); flat text when that cannot be drawn.
     FloatLabel line = label;
     line.panel = true;
@@ -1085,9 +1085,9 @@ void BattleView::float_label(int unit, int kind, int tone, std::u32string text, 
                                : panel_line_label(unit, line.text, colour);
     float_labels_.push_back(std::move(line));
   }
-  if (!over || !(place & (pc ? bfloat::kOverParty : bfloat::kOverEnemy))) return;
+  if (!over || !(place & (party ? bfloat::kOverParty : bfloat::kOverEnemy))) return;
   if (number != 0) {
-    spawn_pop(unit, std::abs(number), number > 0 ? 2 : pc ? 1 : 0, number > 0 ? 3 : 0, true);
+    spawn_pop(unit, std::abs(number), number > 0 ? 2 : bunit(unit).pc ? 1 : 0, number > 0 ? 3 : 0, true);
     return;
   }
   if (shown(false)) return;
@@ -1158,11 +1158,11 @@ void BattleView::float_text_event(const battle::TextEvent& text, const std::u32s
       // A failed roll: the name before a miss in the faded tone (the weak triangle first on a target weak to it).
       const std::u32string what = seal.empty() ? resist_label(text.set, text.bit) : seal;
       const int place = float_text_[seal.empty() ? bfloat::kResisted : bfloat::kSeals];
-      const bool pc = bunit(text.unit).pc;
+      const bool party = near_side(text.unit);
       if (what.empty() || place == bfloat::kOff) break;
       const std::u32string line = (text.weak ? weak_prefix(bfloat::kMuted) : U"") + what;
-      if ((place & bfloat::kOnPanel) && pc) float_status_miss(text.unit, line, true);
-      if (bfloat::shows_for(place & bfloat::kOverUnit, pc)) float_status_miss(text.unit, line, false);
+      if ((place & bfloat::kOnPanel) && party) float_status_miss(text.unit, line, true);
+      if (bfloat::shows_for(place & bfloat::kOverUnit, party)) float_status_miss(text.unit, line, false);
       break;
     }
     case Kind::Immune:
@@ -1209,19 +1209,19 @@ void BattleView::float_text_event(const battle::TextEvent& text, const std::u32s
 
 bool BattleView::event_labels_message(const battle::ActionEvent& event, int unit, int mode, bool cures) {
   using Kind = battle::TextEvent::Kind;
-  const bool pc = bunit(unit).pc;
+  const bool party = near_side(unit);
   for (const battle::TextEvent& text : event.texts) {
     if (text.unit != unit || text.after) continue;
     const bool stat = text.set == 1 && text.bit >= 6 && text.bit <= 11;
-    if (mode == 7 && stat && text.kind == Kind::Applied && hide_status_messages_ && bfloat::shows_for(float_text_[bfloat::kStats], pc)) return true;
+    if (mode == 7 && stat && text.kind == Kind::Applied && hide_status_messages_ && bfloat::shows_for(float_text_[bfloat::kStats], party)) return true;
     const Kind kind = mode == 1 && cures ? Kind::Cured : Kind::Applied;
     if (mode == 7 || stat || text.kind != kind) continue;
     if (!seal_label(text.set, text.bit).empty()) {
-      if (hide_seal_messages_ && bfloat::shows_for(float_text_[bfloat::kSeals], pc)) return true;
+      if (hide_seal_messages_ && bfloat::shows_for(float_text_[bfloat::kSeals], party)) return true;
     } else if (!guard_label(text.set, text.bit).empty()) {
-      if (kind == Kind::Applied && hide_guard_messages_ && bfloat::shows_for(float_text_[bfloat::kGuards], pc)) return true;
+      if (kind == Kind::Applied && hide_guard_messages_ && bfloat::shows_for(float_text_[bfloat::kGuards], party)) return true;
     } else if (hide_status_messages_ && !status_label(text.set, text.bit).empty() &&
-               bfloat::shows_for(float_text_[kind == Kind::Cured ? bfloat::kCured : bfloat::kApplied], pc)) {
+               bfloat::shows_for(float_text_[kind == Kind::Cured ? bfloat::kCured : bfloat::kApplied], party)) {
       return true;
     }
   }
@@ -1299,7 +1299,7 @@ void BattleView::float_event_texts(const battle::ActionEvent& event, bool after)
 
 bool BattleView::steal_label_covers(const battle::ActionEvent& event) {
   return float_any_ && hide_steal_messages_ && event.steal_msg >= 0 && event.target >= 0 &&
-         bfloat::shows_for(float_text_[bfloat::kSteals], bunit(event.target).pc);
+         bfloat::shows_for(float_text_[bfloat::kSteals], near_side(event.target));
 }
 
 std::string BattleView::stolen_name(const battle::ActionEvent& event) {

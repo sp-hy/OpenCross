@@ -599,8 +599,10 @@ class Battle {
   // no battle script (the brain must be a VersusBrain), the field ring of btbgdat row `battlefield` (none when the row does not exist),
   // side A's characters at `opening_stamina`, side B's at 70, and side A's turn. False when a side has no member or more than three.
   // Then the caller feeds every player's commands, in one order both games share, to apply(); Focus / ElementMenu / Form carry the menu
-  // state, EndTurn (also on a timeout) passes the turn, and a side that cannot act any more passes it by itself.
-  bool start_versus(const VersusSide& side_a, const VersusSide& side_b, int battlefield, int opening_stamina = kVersusOpeningStamina);
+  // state, EndTurn (also on a timeout) passes the turn, and a side that cannot act any more passes it by itself. `text_events` is
+  // BattleOptions::text_events: each game records its own, as nothing it records enters the state hash.
+  bool start_versus(const VersusSide& side_a, const VersusSide& side_b, int battlefield, int opening_stamina = kVersusOpeningStamina,
+                    bool text_events = false);
   bool versus() const { return versus_; }
   // The side whose turn it is (0 = A, 1 = B).
   int turn_side() const { return turn_side_; }

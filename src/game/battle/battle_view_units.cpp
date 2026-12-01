@@ -746,7 +746,7 @@ void BattleView::on_damage(int unit, bool number) {
     spawn_pop(unit, 0, 3, event.code);
     // A steal that took nothing, with its Steals label over the unit: the miss pop is that label, in the faded tone; nothing to steal adds
     // a cross before it (the result code the scripts read stays 2).
-    if (steal_label_covers(event) && bfloat::shows_for(float_text_[bfloat::kSteals] & bfloat::kOverUnit, unit_rec.pc)) {
+    if (steal_label_covers(event) && bfloat::shows_for(float_text_[bfloat::kSteals] & bfloat::kOverUnit, near_side(unit))) {
       pops_.back().tint = tone_colour(bfloat::kMuted);
       if (event.steal_msg == 3) float_mark(pops_.back(), U"×", tone_colour(bfloat::kMuted));
     }
@@ -756,13 +756,13 @@ void BattleView::on_damage(int unit, bool number) {
     spawn_pop(unit, event.value, unit_rec.pc ? 1 : 0, event.code);
     // A critical weapon hit with its Critical label over the unit: the number in the label's tone, a size up.
     if (float_any_ && event.crit && event.code == 0 && event.value > 0 &&
-        bfloat::shows_for(float_text_[bfloat::kCritical] & bfloat::kOverUnit, unit_rec.pc)) {
+        bfloat::shows_for(float_text_[bfloat::kCritical] & bfloat::kOverUnit, near_side(unit))) {
       Pop& pop = pops_.back();
       pop.tint = tone_colour(bfloat::kGold);
       pop.size = 1.2f;
     }
     // A weak / resisted element hit with its label over the unit: a triangle in front of the number.
-    if (float_any_ && event.affinity != 0 && event.value > 0 && bfloat::shows_for(float_text_[bfloat::kAffinity] & bfloat::kOverUnit, unit_rec.pc)) {
+    if (float_any_ && event.affinity != 0 && event.value > 0 && bfloat::shows_for(float_text_[bfloat::kAffinity] & bfloat::kOverUnit, near_side(unit))) {
       const bool weak = event.affinity > 0;
       float_mark(pops_.back(), weak ? bfloat::kWeakMark : bfloat::kResistMark, tone_colour(weak ? bfloat::kWeak : bfloat::kMuted));
     }
@@ -789,7 +789,7 @@ void BattleView::on_damage(int unit, bool number) {
     if (frozen_row || record) {
       const int mode = frozen_row ? -1 : record->mode();
       const bool cures = record && (record->hits() & 1) != 0;
-      said = bfloat::label_covers_message(mode, cures, unit_rec.pc, float_text_) && event_labels_message(event, unit, mode, cures);
+      said = bfloat::label_covers_message(mode, cures, near_side(unit), float_text_) && event_labels_message(event, unit, mode, cures);
     }
   }
   if (const int msg = event.steal_msg >= 0 ? event.steal_msg : event.sys_msg; msg >= 0 && !said) {

@@ -2057,6 +2057,8 @@ class BattleView {
   u8 element_colour(int id, int actor) const { return battle_->element_colour(id, versus_ ? battle::side_of(rules_unit(actor)) : 0); }
   // The units that can be character models of the near side's menus and blinks: the party, in a versus battle both parties.
   int player_slots() const { return versus_ ? battle::kPlayerUnits : battle::kPcSlots; }
+  // The party's side: in a versus battle this game's party (units 0..2), the other party being the enemies' side.
+  bool near_side(int unit) const { return versus_ ? unit < battle::kPcSlots : bunit(unit).pc; }
   // A command in view units, as the rules take it.
   battle::Command rules_command(battle::Command cmd) const;
   bool validate_command(const battle::Command& cmd) const { return battle_->validate(rules_command(cmd)); }
