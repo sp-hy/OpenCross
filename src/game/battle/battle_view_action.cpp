@@ -348,8 +348,13 @@ void BattleView::collect_events() {
   std::vector<battle::ActionEvent> ev = battle_->drain_events();
   for (battle::ActionEvent& event : ev) {
     map_event(event);
+    if (!event.texts.empty()) float_after_.push_back(event);
     if (queue_.empty() || queue_.back().front().action != event.action) queue_.emplace_back();
     queue_.back().push_back(event);
+  }
+  for (battle::TextEvent text : battle_->take_stray_texts()) {
+    text.unit = rules_unit(text.unit);
+    float_text_event(text);
   }
   // The panel shows each event's own line when it is presented.
   for (const std::string& line : battle_->drain_log()) log::debug("battle: {}", line);

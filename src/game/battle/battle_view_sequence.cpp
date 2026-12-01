@@ -48,6 +48,7 @@ void BattleView::begin_group() {
   camera_.set_bank(actor_visual.scripts ? &actor_visual.scripts->cam : &bank_);
   act_.ticks = 0;
   act_.hit = 0;
+  float_start_texts();
   route_events_.push_back("a");
   log::debug("battle: action {} actor {} kind {} events {} at tick {}", e0.action, e0.actor, static_cast<int>(e0.kind), act_.ev.size(), tick_count_);
   for (const battle::ActionEvent& event : act_.ev)
@@ -378,6 +379,7 @@ void BattleView::start_release() {
   fx_charge_end();
   if (!act_.ev.empty() && act_.ev.front().kind == battle::ActionEvent::Kind::Element && !act_.ev.front().caught)
     cast_elements_.push_back(act_.ev.front().element);
+  float_release_texts();
   // The pack starts the release itself (op 0x4F) and lands the hits.
   if (fx_begin()) return;
   if (battle_audit() && !act_.ev.empty() && act_.ev.front().kind == battle::ActionEvent::Kind::Element && dbg_.effects)
@@ -408,6 +410,7 @@ void BattleView::tick_action() {
   }
 
   if (act_.phase == Act::Phase::None) {
+    release_after_texts();
     // After a party element command the ring step runs to its end, then the menu's last steps (kCastHandoverTail ticks).
     if (cast_handover_ > 0) {
       cast_handover_ = ring_settled() ? cast_handover_ - 1 : std::max(cast_handover_ - 1, kCastHandoverTail + 1);

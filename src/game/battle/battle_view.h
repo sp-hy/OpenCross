@@ -49,6 +49,7 @@
 #include "game/battle/battle_fx_textures.h"
 #include "game/battle/cast_header.h"
 #include "game/battle/hud_sheets.h"
+#include "game/battle/float_text.h"
 #include "game/disc_index.h"
 #include "game/effects/gpu_effects.h"
 #include "game/effects/light_extract.h"
@@ -125,6 +126,19 @@ class BattleView {
     // The randomizer's drop table and enemy tuning (battle::BattleOptions::drops / enemy_tuning).
     std::shared_ptr<const std::vector<data::DropRow>> drops;
     std::array<battle::EnemyTuning, 3> enemy_tuning{};
+    // The Floating text addon: where each kind shows (bfloat::Place by bfloat::Kind); all off = the game as shipped.
+    std::array<u8, bfloat::kKindCount> float_text{};
+    // The Floating text addon: the game's status message is left out when a label says the same (bfloat::label_covers_message).
+    bool hide_status_messages = false;
+    // The Floating text addon: a steal's message is left out when the Steals label shows for the target (the miss pop of a failed or
+    // empty steal is then that label, faded).
+    bool hide_steal_messages = false;
+    // The Floating text addon: a colour seal's message is left out when its Seals label says the same.
+    bool hide_seal_messages = false;
+    // The Floating text addon: a guard effect's message (Negate Physical / Magic) is left out when its label says the same.
+    bool hide_guard_messages = false;
+    // The Floating text addon: each tone's colour, 0x00BBGGRR (bfloat::Tone).
+    std::array<u32, bfloat::kToneCount> float_tones = bfloat::kToneColour;
     // The battle id word: an encounter id < 0x200, or scene + 0x200 for a scene started directly; -1 = scene + 0x200.
     int battle_id = -1;
     // The battlefield operand (stage bg_NN); -1: the scene record's default.
@@ -503,6 +517,8 @@ class BattleView {
     // The hit this unit is reacting to.
     battle::ActionEvent react_ev;
     bool has_react = false;
+    // Floating text: the hit (action, hit_index) whose labels this unit has floated, so a later CallDamage on the same hit floats none.
+    int floated_action = -1, floated_hit = -1;
     // The idle script's pose word, set by the battle script's pose op: 1 = stand-by, 8 = dead.
     int script_pose = 1;
     // Anmseq op 0x88: the head follows attach point `head_point` of unit `head_unit`, refreshed every tick (-1 = no target to follow).
@@ -510,9 +526,10 @@ class BattleView {
   };
   enum Script { kNone = 0, kIdle, kApproach, kAttack, kReturn, kReact, kCast, kRelease, kRun, kVictory };
   // One CallDamage number (battle_numbers.h): its digits are view-space particles, fixed on the screen from the spawn on. kind 0 = damage
-  // to an enemy, 1 = damage to a PC, 2 = heal, 3 = miss; `code` picks the flight emitter (0 / 2 damv, 1 gurv, 3 gaiv); (ax, ay) = the anchor
-  // in PS1 px from the projection centre (0 = the single-target layout); `delay` = the overlap delay of the offset layout (16 per live
-  // overlapped number); `end` = ticks until the last digit's flight has ended.
+  // to an enemy, 1 = damage to a PC, 2 = heal, 3 = miss, 4 = a Floating text label flown as the miss glyph; `code` picks the flight emitter
+  // (0 / 2 damv, 1 gurv, 3 gaiv); (ax, ay) = the anchor in PS1 px from the projection centre (0 = the single-target layout); `delay` = the
+  // overlap delay of the offset layout (16 per live overlapped number); `end` = ticks until the last digit's flight has ended. A label's
+  // picture is slot `slot` of label_atlas_, `width` PS1 px wide, tinted `tint` (0x00BBGGRR).
   struct Pop {
     int value = 0, kind = 0;
     float age = 0, age_prev = 0;
@@ -520,8 +537,60 @@ class BattleView {
     int ax = 0, ay = 0;
     int delay = 0;
     int end = 0;
+    int slot = -1;
+    float width = 0;
+    // The number's colour factor (0x80 per channel = 1.0, white = none) and size (the critical hit's label); a label's x offset from
+    // the miss glyph's centre and y offset from its rows, PS1 px, and its spawn x as a digit's (world units: a mark standing in a number's
+    // digit row).
+    u32 tint = 0xFFFFFFu;
+    float size = 1.0f;
+    float dx = 0, dy = 0, x0 = 0;
+    // The unit it belongs to. A party panel line (`hud`): (ax, ay) is on the screen itself (PS1 px across, buffer rows down; no
+    // projection centre, no shake), `row` its line in the panel's stack of labels, or of status ticks (`tick`).
+    int unit = -1, row = 0;
+    bool hud = false, tick = false;
   };
+  // A one-glyph label flown with `host` (same anchor and timing): before its miss glyph, or as one more digit in front of its number.
+  void float_mark(const Pop& host, const std::u32string& text, u32 colour);
+  // A status that failed to land on `unit`, with its miss pop (`text` before it, the miss in the faded tone): over the unit (the hit's own
+  // miss pop when it has one, else a new one) or on its panel.
+  void float_status_miss(int unit, const std::u32string& text, bool panel);
+  // Party panel lines flown as the numbers are, at the panel (panel_line_*): a label, a status tick's number, a mark and a number, a mark
+  // and a miss. The free row of `unit`'s labels or ticks; the panel's top left (HUD px / rows), false when the unit has no panel.
+  int panel_row(int unit, bool tick) const;
+  bool panel_origin(int unit, float& px, float& py) const;
+  bool panel_line_label(int unit, const std::u32string& text, u32 colour);
+  bool panel_line_tick(int unit, int number);
+  bool panel_line_damage(int unit, const std::u32string& mark, u32 colour, int damage);
+  bool panel_line_miss(int unit, const std::u32string& mark, u32 colour);
   bnum::Overlap pop_rects_;
+  // Floating text labels over a unit are drawn as the damage sheet's "miss!" is: that word is the description font (bn, JP kb) inside its
+  // own outline ring, so a label is that face's fill and outline baked into a slot of label_atlas_ at the scale where the face's "miss!"
+  // is as wide as the sheet's, its line placed so the two stand on the same rows. A slot is kLabelSlotH texels: kLabelMargin above the
+  // sheet's first row, its 60 rows, kLabelMargin below (accents, descenders).
+  static constexpr int kLabelSlots = 32, kLabelSlotH = 96, kLabelMargin = 18, kLabelAtlasW = 2048;
+  // Outside Japanese, a character bn lacks (the weak / resist triangles) is drawn from kb. A triangle (bfloat::is_triangle, any language)
+  // is a mark, not a letter: drawn label_mark_scale_ times its face's size, so its fill is as tall as the lowercase x's, and centred on
+  // the "miss!" ink rows (the digits' middle); label_mark_mid_ is that middle row in font texels. Its ring is drawn label_ring_ atlas
+  // texels wide around its fill (the face's own ring width at the label scale), so it stays as thick as the letters'.
+  std::shared_ptr<const import::SpriteFont> label_font_, label_spare_;
+  float label_mark_scale_ = 1, label_mark_mid_ = 0, label_ring_ = 0;
+  // Font texels -> atlas texels; the slot row of the font's line top.
+  float label_scale_ = 0, label_top_ = 0;
+  std::array<bool, kLabelSlots> label_used_{};
+  // The label font and the scale and rows matching the sheet's "miss!" (its ink rows in the sheet, its ink width in texels).
+  void init_label_art(const vfs::Vfs& vfs, int miss_top, int miss_bottom, int miss_width);
+  // The sheet's "miss!" (top and bottom ink rows, ink width; width 0 = no sheet) and the language the label art was built for: it is
+  // built at a start with the addon on, so with the addon off a battle loads as without it.
+  std::array<int, 3> label_miss_{-1, -1, 0};
+  import::Lang label_lang_ = import::Lang::En;
+  // Bakes `text` (bfloat colour marks switch colours) in `colour` (0x00BBGGRR) into a free slot: its index and the picture's width
+  // in PS1 px, or -1 when no slot is free or there is no font.
+  int bake_label(const std::u32string& text, u32 colour, float& width);
+  // A tone's colour (the Mods tab's colour settings).
+  u32 tone_colour(int tone) const;
+  // The font slot a flat label (on the panel, when no label slot was free) is drawn in: the language's, kb for one with a character bn lacks.
+  int flat_label_slot(const std::u32string& text) const;
   // The caster's own number (anmseq op 0x6B) uses the offset layout.
   bool pop_caster_layout_ = false;
   struct LogLine {
@@ -743,8 +812,56 @@ class BattleView {
   CamFrame anchor_frame(int type, int attach) const;
   // The camera reference point of one unit for attach code `attach` (world, y up).
   bool unit_ref_point(int unit, int attach, std::array<float, 3>& point, float& yaw) const;
-  // CallDamage's number spawn (battle_view_units.cpp).
-  void spawn_pop(int unit, int value, int kind, int code);
+  // CallDamage's number spawn (battle_view_units.cpp). `at_unit`: the number sits on the unit whatever the action's layout (a status tick).
+  void spawn_pop(int unit, int value, int kind, int code, bool at_unit = false);
+  // ---- floating text (the Floating text addon; float_text.h)
+  // A label of `kind` for a unit, shown where the kind's setting says: over the unit, on its party panel, or not at all. `number` != 0:
+  // a status tick (the HP it gave, negative = took) instead of `text`. `over` false: the panel only (the number itself says it over the
+  // unit). `text` may hold bfloat marks (colour switches, a strike).
+  // `damage`: a panel line's damage number after its text (weak / resist).
+  void float_label(int unit, int kind, int tone, std::u32string text, int number = 0, bool over = true, int damage = 0);
+  // `resist_label` names a status that failed to land: its plate or Status-screen name, else the labels' word for KO; empty when none.
+  std::u32string resist_label(int set, int bit);
+  // `seal_label` names a colour seal (lo bits 11 + 4 c) as its Anti element is named, in the seal's colour; empty for any other status.
+  std::u32string seal_label(int set, int bit);
+  // `guard_label` names a guard effect (Negate Physical / Magic: hi bits 15 / 16) by its short word (bfloat::kWordPhysical / kWordMagic);
+  // empty for any other status.
+  std::u32string guard_label(int set, int bit);
+  // The labels of an event's TextEvents (`after` = those of its action's end) and, with the hit, of the event itself (weak / resist,
+  // critical, a steal).
+  void float_event_texts(const battle::ActionEvent& event, bool after);
+  // `seal_name`: one label for all six colour seals (Seal-All), named so.
+  void float_text_event(const battle::TextEvent& text, const std::u32string* seal_name = nullptr);
+  // The labels known when an action begins, floated as it starts: a counter-attack.
+  void float_start_texts();
+  // The labels of a cast's release (its preroll over): a cast caught in a trap.
+  void float_release_texts();
+  // Whether the unit's number anchor lies inside the numbers' anchor clamp (bnum::anchor_px), i.e. a label spawned now sits on the unit.
+  bool unit_in_view(int unit);
+  // The start and release labels come before the camera has turned to their unit: while float_defer_ is set, a label for a unit out of
+  // view waits in float_pending_ and floats once the unit is in view, or after kFloatWaitTicks.
+  struct PendingLabel {
+    int unit = -1, kind = 0, tone = 0;
+    std::u32string text;
+    int waited = 0;
+  };
+  static constexpr int kFloatWaitTicks = 30;
+  std::vector<PendingLabel> float_pending_;
+  bool float_defer_ = false;
+  void float_pending_tick();
+  // Whether a steal's message is left out for this event (and its miss pop is the Steals label): the Steals label says it.
+  bool steal_label_covers(const battle::ActionEvent& event);
+  // The stolen item's / element's name, as the steal message names it.
+  std::string stolen_name(const battle::ActionEvent& event);
+  // Whether the event floated a label for `unit` that says what the status message of an element of `mode` would (cures: its cure
+  // bit; mode -1 the Frozen row): a status that landed or was cured and has a plate name, a seal, or a stat set, its kind on for the unit.
+  bool event_labels_message(const battle::ActionEvent& event, int unit, int mode, bool cures);
+  // The name the status plates give a lo status, empty without a plate.
+  std::u32string status_label(int set, int bit);
+  // The labels of finished actions that wait for their action's end.
+  void release_after_texts();
+  // The panel lines of party slot `unit`, at the panel's PS1 position.
+  void build_panel_labels(int unit, float px, float py);
   // The model's scale word / 4096, 1 without a model.
   float model_scale(int unit) const;
   void play_tag_sound(const std::string& tag, int volume);
@@ -1270,6 +1387,30 @@ class BattleView {
   int scene_id_ = 0;
   std::array<Visual, battle::kUnits> vis_{};
   std::vector<Pop> pops_;
+  // Floating text: a label lives kFloatTicks ticks. Over the unit it is centred on the unit's number anchor, one row above each earlier
+  // live label of that unit; a panel line (`panel`) is flown at the unit's panel (panel_line_*).
+  static constexpr float kFloatTicks = 60.0f;
+  struct FloatLabel {
+    std::u32string text;
+    int unit = -1, ax = 0, ay = 0, row = 0;
+    int tone = 0, number = 0;
+    bool panel = false;
+    // Flown as a number (Pop kind 4, or a panel line's pops): kept here only so a repeat of it is not shown twice.
+    bool popped = false;
+    float age = 0;
+  };
+  std::vector<FloatLabel> float_labels_;
+  std::array<u8, bfloat::kKindCount> float_text_{};
+  // The tones' colours, 0x00BBGGRR (the addon's colour settings; bfloat::kToneColour by default).
+  std::array<u32, bfloat::kToneCount> float_tone_ = bfloat::kToneColour;
+  // Any kind on (the rules record TextEvents): off, the view floats nothing and keeps every status message.
+  bool float_any_ = false;
+  bool hide_status_messages_ = false;
+  bool hide_steal_messages_ = false;
+  bool hide_seal_messages_ = false;
+  bool hide_guard_messages_ = false;
+  // The events whose action-end texts wait for the action to finish.
+  std::vector<battle::ActionEvent> float_after_;
   std::deque<LogLine> log_;
 
   // action playback
@@ -1466,6 +1607,8 @@ class BattleView {
     float w = 1, h = 1;
   };
   Tex white_, win_base_, win_frame_;
+  // The Floating text labels' pictures (kLabelSlots slots of kLabelSlotH rows, init_label_art).
+  Tex label_atlas_;
   // The captured field frame of the transition.
   Tex trans_;
   std::vector<u8> trans_px_;
@@ -1914,6 +2057,8 @@ class BattleView {
   u8 element_colour(int id, int actor) const { return battle_->element_colour(id, versus_ ? battle::side_of(rules_unit(actor)) : 0); }
   // The units that can be character models of the near side's menus and blinks: the party, in a versus battle both parties.
   int player_slots() const { return versus_ ? battle::kPlayerUnits : battle::kPcSlots; }
+  // The party's side: in a versus battle this game's party (units 0..2), the other party being the enemies' side.
+  bool near_side(int unit) const { return versus_ ? unit < battle::kPcSlots : bunit(unit).pc; }
   // A command in view units, as the rules take it.
   battle::Command rules_command(battle::Command cmd) const;
   bool validate_command(const battle::Command& cmd) const { return battle_->validate(rules_command(cmd)); }

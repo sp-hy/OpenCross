@@ -253,6 +253,19 @@ void BattleView::load_hud_art(const vfs::Vfs& vfs) {
           if (digit_x_.size() != 11) {
             log::warn("battle: damage digit sheet has {} glyph runs (expected 11)", digit_x_.size());
             digit_x_.clear();
+          } else {
+            // The "miss!" run's inked rows, for the Floating text labels drawn in its look (their art is built at the first start with
+            // the addon on).
+            const auto [run0, run1] = digit_x_[10];
+            int top = -1, bottom = -1;
+            for (int y = 0; y < static_cast<int>(img.height); ++y)
+              for (int x = run0; x <= run1; ++x)
+                if (img.rgba[(static_cast<size_t>(y) * img.width + static_cast<size_t>(x)) * 4 + 3] != 0) {
+                  if (top < 0) top = y;
+                  bottom = y;
+                  break;
+                }
+            if (top >= 0) label_miss_ = {top, bottom, run1 - run0 + 1};
           }
         }
       }

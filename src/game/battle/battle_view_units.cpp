@@ -696,13 +696,14 @@ void BattleView::start_reaction(int unit, const battle::ActionEvent& event) {
 // number). Without it every digit spawns at the view-space origin, i.e. the number is drawn around the projection centre whatever the camera and
 // the unit's size (a "3" rests at view x 192 / y -24 = 6 px right of the centre). With it the unit's attach point 9 is projected with the current
 // camera, clamped to x +-130 / y -90..40 px and the digits are shifted by it (<< 5); every live earlier offset number it overlaps delays it 16 ticks.
-void BattleView::spawn_pop(int unit, int value, int kind, int code) {
+void BattleView::spawn_pop(int unit, int value, int kind, int code, bool at_unit) {
   Pop pop;
   pop.value = value;
   pop.kind = kind;
   pop.code = code;
+  pop.unit = unit;
   const int digit_count = kind == 3 ? 1 : static_cast<int>(std::to_string(std::max(0, value)).size());
-  if (pop_caster_layout_ || act_.targets.size() >= 2) {
+  if (at_unit || pop_caster_layout_ || act_.targets.size() >= 2) {
     std::array<float, 3> world{};
     float yaw = 0;
     if (unit_ref_point(unit, 0xB, world, yaw)) {
@@ -727,19 +728,48 @@ void BattleView::on_damage(int unit, bool number) {
   Visual& visual = vis_[static_cast<size_t>(unit)];
   const battle::Unit& unit_rec = bunit(unit);
   const battle::ActionEvent& event = visual.react_ev;
+  // A hit's labels float once, at its first CallDamage (a script may call it again on the same hit, or after the action), after its
+  // number or miss pop (a status that failed to land stands before the hit's miss).
+  const bool float_texts = float_any_ && (visual.floated_action != event.action || visual.floated_hit != event.hit_index);
+  if (float_texts) {
+    visual.floated_action = event.action;
+    visual.floated_hit = event.hit_index;
+  }
   // Mode 50: no number, no HP change, no flash (kamei 411 / the death casts).
-  if (event.silent) return;
+  if (event.silent) {
+    if (float_texts) float_event_texts(event, false);
+    return;
+  }
   if (!number) {
     // The reaction script that landed it has no Damage op: no number, no flash - only the HP / KO below.
   } else if (event.code == 2) {
     spawn_pop(unit, 0, 3, event.code);
+    // A steal that took nothing, with its Steals label over the unit: the miss pop is that label, in the faded tone; nothing to steal adds
+    // a cross before it (the result code the scripts read stays 2).
+    if (steal_label_covers(event) && bfloat::shows_for(float_text_[bfloat::kSteals] & bfloat::kOverUnit, near_side(unit))) {
+      pops_.back().tint = tone_colour(bfloat::kMuted);
+      if (event.steal_msg == 3) float_mark(pops_.back(), U"×", tone_colour(bfloat::kMuted));
+    }
   } else if (event.code == 3 && event.value > 0) {
     spawn_pop(unit, event.value, 2, event.code);
   } else if (event.value > 0 || event.gated) {
     spawn_pop(unit, event.value, unit_rec.pc ? 1 : 0, event.code);
+    // A critical weapon hit with its Critical label over the unit: the number in the label's tone, a size up.
+    if (float_any_ && event.crit && event.code == 0 && event.value > 0 &&
+        bfloat::shows_for(float_text_[bfloat::kCritical] & bfloat::kOverUnit, near_side(unit))) {
+      Pop& pop = pops_.back();
+      pop.tint = tone_colour(bfloat::kGold);
+      pop.size = 1.2f;
+    }
+    // A weak / resisted element hit with its label over the unit: a triangle in front of the number.
+    if (float_any_ && event.affinity != 0 && event.value > 0 && bfloat::shows_for(float_text_[bfloat::kAffinity] & bfloat::kOverUnit, near_side(unit))) {
+      const bool weak = event.affinity > 0;
+      float_mark(pops_.back(), weak ? bfloat::kWeakMark : bfloat::kResistMark, tone_colour(weak ? bfloat::kWeak : bfloat::kMuted));
+    }
     // A reaction script lights the unit itself (ops 0x64 / 0x5C / 0x5E).
     if (visual.script_kind != kReact) visual.flash = 1.0f;
   }
+  if (float_texts) float_event_texts(event, false);
   if (event.code != 2) {
     visual.hp_shown = event.hp_after;
     visual.revive_hp = -1;
@@ -747,18 +777,29 @@ void BattleView::on_damage(int unit, bool number) {
   }
   // Pilfer or a status / field element (Frozen row 6): the record's btmes row opens the system message plate
   // when the action ends (at (32, 144), 120 ticks); a whole-side cast queues one record (sys_req_ is shared).
-  if (const int msg = event.steal_msg >= 0 ? event.steal_msg : event.sys_msg; msg >= 0) {
+  // With the Floating text addon's hide_status_messages a status message a label of this hit already says is left out (a status the target
+  // already had, or one without a plate name, floats no label: the message stays). With hide_steal_messages a steal's message is left out
+  // where its Steals label shows.
+  bool said = steal_label_covers(event);
+  // With hide_seal_messages / hide_guard_messages a colour seal's / guard effect's message is left out where its label shows.
+  if (float_any_ && (hide_status_messages_ || hide_seal_messages_ || hide_guard_messages_) && event.steal_msg < 0 && event.sys_msg >= 0) {
+    const bool frozen_row = event.froze && event.sys_msg == 6;
+    const bool known = static_cast<size_t>(event.element) < tables_->elements.size();
+    const data::ElemRec* record = known ? &tables_->elements[static_cast<size_t>(event.element)] : nullptr;
+    if (frozen_row || record) {
+      const int mode = frozen_row ? -1 : record->mode();
+      const bool cures = record && (record->hits() & 1) != 0;
+      said = bfloat::label_covers_message(mode, cures, near_side(unit), float_text_) && event_labels_message(event, unit, mode, cures);
+    }
+  }
+  if (const int msg = event.steal_msg >= 0 ? event.steal_msg : event.sys_msg; msg >= 0 && !said) {
     ScriptMsgReq req;
     req.sys = true;
     req.unit = event.actor;
     if (const std::string* row = lang_tables_.battle_message(static_cast<u32>(msg), lang_); row && !row->empty()) {
       // The record's timer: 0x78 ticks once the action has ended.
       req.text = *row + "{wend(120)}";
-      if (event.steal_msg >= 0 && event.steal_msg <= 1) {
-        const int id = event.steal_word & 0x7FFF;
-        const std::string* nm = event.steal_msg == 1 ? lang_tables_.sysmes((0x17u << 16) | static_cast<u32>(id), lang_) : nullptr;
-        req.item = event.steal_msg == 1 ? (nm ? *nm : tables_->element_name(id)) : import::u32_to_utf8(lang_tables_.item_name(id, lang_));
-      }
+      if (event.steal_msg >= 0 && event.steal_msg <= 1) req.item = stolen_name(event);
       req.has_pos = true;
       req.x = 32;
       req.y = 144;

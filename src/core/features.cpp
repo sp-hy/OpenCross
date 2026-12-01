@@ -35,10 +35,46 @@ constexpr std::array<Setting, 7> kRandomizerSettings = {{
     {"StartElements", 0, 0, 1, "Starting elements (New Game)"},
 }};
 
-// Party swap, the party screen tweaks and the randomizer work on the game as shipped (addons). The mod UI and model source ops have no setting: a mod's
-// own scripts use them (and check the level first), and name them in Requires (mod kits). So does the button panel: the engine's own
-// correction of kji_b01i uses it for the story's code machine, and a mod's script can use it for a code of its own.
-constexpr std::array<Feature, 7> kFeatures = {{
+// Floating text for what a battle does without a text of its own. One setting per kind of label, the places it shows as switches: bit 0
+// over an enemy it is about, bit 1 over a party member, bit 2 on the party member's panel. HideStatusMessages leaves out the game's status
+// message when a label says the same, HideSealMessages / HideGuardMessages a colour seal's / guard effect's; HideStealMessages a steal's
+// message when its Steals label shows (the miss pop of a failed steal then is that label). The Colour settings are the labels' colours
+// by what they tell (0xRRGGBB).
+constexpr std::array<const char*, 3> kLabelPlaces = {"Enemies", "Party", "Panel"};
+constexpr std::array<Setting, 27> kFloatingTextSettings = {{
+    {"Enabled", 0, 0, 1, "Floating text"},
+    {"StatusApplied", 3, 0, 7, "Status applied", kLabelPlaces},
+    {"StatusResisted", 3, 0, 7, "Status resisted / immune", kLabelPlaces},
+    {"StatusCured", 3, 0, 7, "Status cured", kLabelPlaces},
+    {"StatusEnded", 3, 0, 7, "Status ended", kLabelPlaces},
+    {"StatChanges", 3, 0, 7, "Stat up / down", kLabelPlaces},
+    {"Seals", 3, 0, 7, "Colour seals (Anti-Red ...)", kLabelPlaces},
+    {"GuardEffects", 3, 0, 7, "Guard effects (Negate Physical / Magic)", kLabelPlaces},
+    {"Steals", 3, 0, 7, "Steals", kLabelPlaces},
+    {"Traps", 3, 0, 7, "Traps sprung", kLabelPlaces},
+    {"WeakResist", 3, 0, 7, "Weak / resist (element colour)", kLabelPlaces},
+    {"Counters", 3, 0, 7, "Counter-attacks", kLabelPlaces},
+    {"Critical", 3, 0, 7, "Critical hits", kLabelPlaces},
+    {"StatusTicks", 4, 0, 7, "Status ticks (poison, regen)", kLabelPlaces},
+    {"Stamina", 0, 0, 7, "Stamina gained / lost", kLabelPlaces},
+    {"Gauge", 0, 0, 7, "Element level up / down", kLabelPlaces},
+    {"HideStatusMessages", 1, 0, 1, "Hide the vanilla status message"},
+    {"HideStealMessages", 1, 0, 1, "Hide the vanilla steal outcome text"},
+    {"HideSealMessages", 1, 0, 1, "Hide the vanilla colour seal message"},
+    {"HideGuardMessages", 1, 0, 1, "Hide the vanilla guard effect message"},
+    {"ColourGain", 0x9BF89B, 0, 0xFFFFFF, "Colour: gains (a raised stat, a cure, HP gained)", {}, true},
+    {"ColourHarm", 0xF8BAF8, 0, 0xFFFFFF, "Colour: harm (a status, a lowered stat)", {}, true},
+    {"ColourFaded", 0xB4B4B4, 0, 0xFFFFFF, "Colour: faded (resisted, ended, a failed steal)", {}, true},
+    {"ColourPlain", 0xF8F8F8, 0, 0xFFFFFF, "Colour: plain (counter, stamina, HP lost)", {}, true},
+    {"ColourHighlight", 0xF8D14D, 0, 0xFFFFFF, "Colour: highlight (critical, element level)", {}, true},
+    {"ColourLoot", 0x7CF8F8, 0, 0xFFFFFF, "Colour: loot (steals, traps)", {}, true},
+    {"ColourWeak", 0xF86050, 0, 0xFFFFFF, "Colour: weakness (a weak element hit, a status on a target weak to it)", {}, true},
+}};
+
+// Party swap, the party screen tweaks, the randomizer and floating text work on the game as shipped (addons). The mod UI and model source
+// ops have no setting: a mod's own scripts use them (and check the level first), and name them in Requires (mod kits). So does the button
+// panel: the engine's own correction of kji_b01i uses it for the story's code machine, and a mod's script can use it for a code of its own.
+constexpr std::array<Feature, 8> kFeatures = {{
     {kExtensionRange, 1, "", "Extension ops (FE C0-FE FF)", {}},
     {kPartySwap, 2, "PartySwap", "Party swap", kPartySwapSettings, true,
      "A Swap command in battle: the acting character trades places with a reserve member. The party comes back after the battle unless "
@@ -57,6 +93,9 @@ constexpr std::array<Feature, 7> kFeatures = {{
     {kRandomizer, 1, "Randomizer", "Randomizer", kRandomizerSettings, true,
      "Shuffles what chests, enemies and shops hold, and optionally the encounters and the starting gear, from a seed. Nothing goes into "
      "your saves: switch it on or off at any time."},
+    {kFloatingText, 1, "FloatingText", "Floating text", kFloatingTextSettings, true,
+     "Floating text in battle for everything the vanilla game has no display for, optionally replacing the vanilla status and steal "
+     "messages. Each type can filter by enemies, party members and party panels."},
 }};
 
 std::string_view trim(std::string_view text) {
@@ -70,11 +109,13 @@ bool same(std::string_view lhs, std::string_view rhs) {
                     [](char a, char b) { return (a >= 'A' && a <= 'Z' ? a + 32 : a) == (b >= 'A' && b <= 'Z' ? b + 32 : b); });
 }
 
-// An integer, or on / off words for 1 / 0.
+// An integer (0x before a hex one, as colours are written), or on / off words for 1 / 0.
 bool parse_value(std::string_view text, int& out) {
   if (same(text, "on") || same(text, "true") || same(text, "yes")) return out = 1, true;
   if (same(text, "off") || same(text, "false") || same(text, "no")) return out = 0, true;
-  const auto result = std::from_chars(text.data(), text.data() + text.size(), out);
+  const bool hex = text.size() > 2 && text[0] == '0' && (text[1] == 'x' || text[1] == 'X');
+  if (hex) text.remove_prefix(2);
+  const auto result = std::from_chars(text.data(), text.data() + text.size(), out, hex ? 16 : 10);
   return result.ec == std::errc() && result.ptr == text.data() + text.size();
 }
 

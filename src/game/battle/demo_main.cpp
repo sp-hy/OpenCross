@@ -27,6 +27,9 @@
 //   --bauto the battle plays itself (BattleView::set_auto); --ui <1|2|3> opens the element grid / attack chain / element targeting
 //   --mods  the ini's enabled mods in Modded art (texture replacements included), as the game installs them
 //   --sliced  the load in 3 ms slices per frame (the field encounter's way); logs the longest slice
+//   --floattext <place>  the Floating text addon: 0 = each kind where the addon puts it by default, 1 = every kind over the
+//                       unit, 2 = on the party panel, 3 = both; the game's status messages a label repeats are left out
+//   --statusmsg  with --floattext, keep the game's status messages;  --stealmsg  keep a steal's message and miss pop
 // Keys: arrows/WASD + Enter/Z confirm + X back, Q/E switch PC, F1 art mode. --shot writes battle_shot.png after N frames and exits.
 #include <SDL3/SDL.h>
 
@@ -44,6 +47,7 @@
 
 #include "app/data_source.h"
 #include "audio/mixer.h"
+#include "core/features.h"
 #include "core/log.h"
 #include "data/table_rows.h"
 #include "data/tables.h"
@@ -64,7 +68,8 @@ int ocbattleview_main(int argc, char** argv) {
   int ui_mode = 0, cast_element = 0, cast_at = -1;
   bool fx_on = true, enemy_cast = false, overlay = false, with_mods = false, sliced = false;
   std::vector<int> party_ids, swap_ids;
-  int lead_kind = -1;
+  int lead_kind = -1, float_text_place = -1;
+  bool keep_status_messages = false, keep_steal_messages = false;
   int weapon = -1, field = -1, auto_frames = 1 << 30, trans_frame = -1;
   int caster = -1, casttgt = -1;
   // --stats overrides in the order hp, atk, def, hit, evd, mag, mdef (-1 = keep).
@@ -118,6 +123,9 @@ int ocbattleview_main(int argc, char** argv) {
       }
     }
     else if (!std::strcmp(argv[i], "--kind") && i + 1 < argc) lead_kind = std::atoi(argv[++i]);
+    else if (!std::strcmp(argv[i], "--floattext") && i + 1 < argc) float_text_place = std::clamp(std::atoi(argv[++i]), 0, 3);
+    else if (!std::strcmp(argv[i], "--statusmsg")) keep_status_messages = true;
+    else if (!std::strcmp(argv[i], "--stealmsg")) keep_steal_messages = true;
     else if (!std::strcmp(argv[i], "--stats") && i + 1 < argc) {
       static const char* const kNames[7] = {"hp", "atk", "def", "hit", "evd", "mag", "mdef"};
       std::string list = argv[++i];
@@ -318,6 +326,22 @@ int ocbattleview_main(int argc, char** argv) {
       options.swap_reserve.push_back(id);
     }
     options.party_swap = !swap_ids.empty();
+    if (float_text_place >= 0) {
+      constexpr int kViewerPlaces[4] = {game::bfloat::kOff, game::bfloat::kOverUnit, game::bfloat::kOnPanel, game::bfloat::kEverywhere};
+      // 0: each kind's default place, the addon's own setting defaults.
+      auto default_place = [](const char* key) {
+        if (const features::Feature* feature = features::find(features::table(), features::kFloatingText))
+          for (const features::Setting& setting : feature->settings)
+            if (std::string_view(setting.key) == key) return setting.def;
+        return 0;
+      };
+      for (size_t kind = 0; kind < options.float_text.size(); ++kind)
+        options.float_text[kind] = static_cast<u8>(float_text_place == 0 ? default_place(game::bfloat::kKindKeys[kind]) : kViewerPlaces[float_text_place]);
+      options.hide_status_messages = !keep_status_messages;
+      options.hide_steal_messages = !keep_steal_messages;
+      options.hide_seal_messages = !keep_status_messages;
+      options.hide_guard_messages = !keep_status_messages;
+    }
     bool view_ok = view.init(ctx, files, sprites, meshes, tables, mixer);
     effects::GpuEffects::set_linear(config.filter_effects == platform::TexFilter::Bilinear);
     // --sliced: the load in 3 ms slices, one per 60 Hz frame, as the field encounter runs it behind the transition.
