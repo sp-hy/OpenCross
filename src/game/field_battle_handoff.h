@@ -30,6 +30,8 @@ struct BattleHandoff {
     int field = 0;
     // C9: 1 keep field music, 2 losable (a wipe is not game over), 4/0x10/0x20/0x40 music details
     int flags = 0;
+    // A story fight: started by C9 (the scene that started it may go on with the party it set; party swap's KeepLineup)
+    bool story = false;
   };
 
   // After the white the host runs the strip pass with btlinit's `main` bracket (game/encounter_strips.h): one pass

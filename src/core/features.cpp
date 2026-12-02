@@ -10,11 +10,15 @@ namespace oc::features {
 namespace {
 
 // Party swap: a battle command that trades the acting PC with a reserve member; the formation is restored after the battle unless
-// KeepLineup. Reserve = the reserve slots set on the Party screen (FE 5B) and by SET_RESERVE; 0 = everyone recruited outside the party.
-constexpr std::array<Setting, 3> kPartySwapSettings = {{
+// KeepLineup (battles started by A3; never after a C9 story fight). Reserve = the reserve slots set on the Party screen (FE 5B) and by
+// SET_RESERVE; 0 = everyone recruited outside the party. NeedsTelePorter (on by default) = no Swap command before the Tele-Porter is
+// owned; TelePorterAnywhere (on by default) = the Tele-Porter works wherever the key-item list opens.
+constexpr std::array<Setting, 5> kPartySwapSettings = {{
     {"Enabled", 0, 0, 1, "Party swap in battle"},
-    {"KeepLineup", 0, 0, 1, "Keep the swapped party after the battle"},
+    {"KeepLineup", 0, 0, 1, "Keep the swapped party after ordinary battles"},
     {"Reserve", 0, 0, 41, "Reserve slots (0 = everyone outside the party)"},
+    {"NeedsTelePorter", 1, 0, 1, "Swap only once the Tele-Porter is found"},
+    {"TelePorterAnywhere", 1, 0, 1, "The Tele-Porter works anywhere"},
 }};
 
 // Party screen behaviour that differs from the game: ReturnToSlot = a pick returns the cursor to the slot it filled.
@@ -40,9 +44,10 @@ constexpr std::array<Setting, 7> kRandomizerSettings = {{
 // correction of kji_b01i uses it for the story's code machine, and a mod's script can use it for a code of its own.
 constexpr std::array<Feature, 7> kFeatures = {{
     {kExtensionRange, 1, "", "Extension ops (FE C0-FE FF)", {}},
-    {kPartySwap, 2, "PartySwap", "Party swap", kPartySwapSettings, true,
-     "A Swap command in battle: the acting character trades places with a reserve member. The party comes back after the battle unless "
-     "you keep it."},
+    {kPartySwap, 3, "PartySwap", "Party swap", kPartySwapSettings, true,
+     "Party swapping made available almost everywhere in the game, including battles. Reserve slots set in the party select menu can "
+     "hold a customizable amount of characters (or simply all of them) that are available to swap to during battle. Optionally, these "
+     "features are limited to only after party management is unlocked in the vanilla game."},
     {kModUi, 3, "ModUi", "Mod UI", {}, false,
      "Script ops a mod builds its own screens from: panels, text, images, ovals, lists and a cursor the script reads the pick from. Field "
      "script FE C1 to FE CB, FE CE and FE CF."},
@@ -348,6 +353,14 @@ Resolved resolve(std::span<const ModInput> mods, std::span<const std::pair<std::
     }
   }
   return out;
+}
+
+bool party_swap_command(const Resolved& resolved, bool has_tele_porter) {
+  return resolved.enabled(kPartySwap) && (resolved.value(kPartySwap, "NeedsTelePorter") == 0 || has_tele_porter);
+}
+
+bool tele_porter_anywhere(const Resolved& resolved) {
+  return resolved.enabled(kPartySwap) && resolved.value(kPartySwap, "TelePorterAnywhere") != 0;
 }
 
 }  // namespace oc::features

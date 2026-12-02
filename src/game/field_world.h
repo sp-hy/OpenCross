@@ -402,6 +402,9 @@ class FieldWorld final : public script::FieldHost {
   struct MenuRequest {
     script::MenuKind kind = script::MenuKind::MainMenu;
     int arg = 0;
+    // A Tele-Porter's party screen where the room does not allow it (party swap's TelePorterAnywhere): the members the room's scripts
+    // count on stay (script::unchecked_characters).
+    bool hold_room_members = false;
   };
   bool menu_pending() const { return menu_state_ == MenuState::Requested; }
   MenuRequest take_menu() {
@@ -442,8 +445,15 @@ class FieldWorld final : public script::FieldHost {
   void set_script_patch(std::function<void(std::string_view room, Bytes& code)> cb) { script_patch_ = std::move(cb); }
   void set_on_new_game(std::function<void(save::SaveSlot&)> cb) { on_new_game_ = std::move(cb); }
   // Field key-item list. Tele-Porter (1), Relief Charm (61) and Smith Spirit (63) are usable only
-  // while script vars 0x46 and 0x3C are both 1; every other owned item always is.
+  // while script vars 0x46 and 0x3C are both 1 (the Tele-Porter always with set_tele_porter_anywhere); every other owned item always is.
   bool key_item_usable(int item) const;
+  // Party swap's TelePorterAnywhere: the Tele-Porter is usable wherever the key-item list opens.
+  void set_tele_porter_anywhere(bool on) { tele_porter_anywhere_ = on; }
+  // With it: a global variable (byte offset below 0x400) as it was when the running room loaded, before its INIT.
+  int entry_var(int var) const {
+    const size_t at = static_cast<size_t>(var) / 2;
+    return var >= 0 && at < entry_vars_.size() ? entry_vars_[at] : 0;
+  }
   // A key item chosen in the list: var 0x2A USED_KEY_ITEM = 0x400 + n (a mod's key item: its script id, script_key_item_id); Tele-Porter -> party screen (as FE 5B), Smith Spirit -> smith
   // (as FE 68 with shop var 0x4A), any other item is shown to the entities in talk range (ON slot 4 of those that accept an item).
   void use_key_item(int item);
@@ -899,9 +909,9 @@ class FieldWorld final : public script::FieldHost {
   void named_effect(script::NamedOp op, std::string_view name, int ent) override;
   void play_movie(int index, int flags) override;
   bool movie_playing() override;
-  void request_battle(int battle_id, int arg, int flags) override;
-  // The same with the engine's scene ids (the debug tools, routes): no mod's [Formations].
-  void request_engine_battle(int battle_id, int arg, int flags);
+  void request_battle(int battle_id, int arg, int flags, bool scene_op) override;
+  // The same with the engine's scene ids (the debug tools, routes): no mod's [Formations]. `story`: BattleRequest::story.
+  void request_engine_battle(int battle_id, int arg, int flags, bool story = false);
   bool battle_active() override;
   // Cheats: No encounters
   bool skip_battle(int arg, bool c9, int ent) override;
@@ -1255,6 +1265,9 @@ class FieldWorld final : public script::FieldHost {
   FieldInput input_;
   // a used key item waits for the next trigger pass
   bool key_item_shown_ = false;
+  bool tele_porter_anywhere_ = false;
+  // entry_var: the globals at room load (only with tele_porter_anywhere_).
+  std::vector<s32> entry_vars_;
 
   // player / control
   int control_yaw_ = 0;

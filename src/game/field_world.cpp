@@ -597,6 +597,10 @@ bool FieldWorld::load_room(std::string_view name, int param) {
     ScopedTimer timer("field: build_effects");
     build_effects();
   }
+  // The globals as the room finds them, before its INIT (party swap's TelePorterAnywhere: script::unchecked_characters).
+  entry_vars_.clear();
+  if (tele_porter_anywhere_)
+    for (int var = 0; var < 0x400; var += 2) entry_vars_.push_back(vm_.var(static_cast<u16>(var)));
   in_init_ = true;
   {
     ScopedTimer timer("field: script INIT (incl. model loads)");

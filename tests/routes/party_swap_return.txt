@@ -1,0 +1,37 @@
+# Party swap with KeepLineup after an ordinary encounter (party_swap_return.ini). opa_a01f: the monster's touch script (entity 8) starts
+# its battle with A3 BATTLE and, after a win, only hides the monster. Kid swaps out for Glenn; an ordinary encounter keeps the
+# lineup the battle ended with. NeedsTelePorter is at its default (on), so the Swap command needs the Tele-Porter.
+# Shots: psr_00 the field before, psr_01 Glenn in, psr_02 the field after the battle.
+0 wait flow field 600
+- request keyitem 1                   # the Tele-Porter
+- request party_add 1                 # Kid in the party
+- request party_add 19                # Glenn: recruited, on the bench after the next line
+- request party_remove 19
+- request party_add 12                # Poshul
+- wait idle 600
+- screenshot psr_00_before.png
+- request script 8 3                  # the monster's touch
+- wait battle start 3000
+- wait 30
+- tap confirm                         # skip the intro shots
+- wait 400
+- tap right                           # R1: the second PC's menu (Kid)
+- wait 30
+- assert battle menu 1 000
+- tap down
+- wait 8
+- tap down
+- wait 8
+- tap down
+- wait 8
+- tap confirm                         # Swap: the list opens
+- wait 20
+- tap confirm                         # Glenn
+- wait 120
+- screenshot psr_01_swapped.png
+- fight 6000
+- wait battle end 3000
+- wait idle 1800
+- assert party 0,19,12
+- screenshot psr_02_after.png
+- quit

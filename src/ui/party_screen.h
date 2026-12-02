@@ -12,11 +12,12 @@
 // windows (ui::build_skin_rect), the fmenu.tim words and digits placed by the overlay's table (import::find_party_menu_layout), the face
 // TIMs, the name in the field font and the line cursor.
 //
-//   s.open(game_state) / s.open_relief(game_state);  per frame: if (int sfx = s.update(input, dt)) play(sfx);  s.draw(frame, vw, vh);
+//   s.open(game_state[, held]) / s.open_relief(game_state);  per frame: if (int sfx = s.update(input, dt)) play(sfx);  s.draw(frame, vw, vh);
 //   when s.take_finished(): Party -> write s.result() as the party (compacted); Relief -> write s.relief_result().
 #include <array>
 #include <map>
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -59,8 +60,9 @@ class PartyScreen {
   void set_reserve_size(int size);
   // The PartyScreen feature's ReturnToSlot: a pick returns to the slot it filled (game::PartyEditor::set_return_to_slot). Applies from the next open().
   void set_return_to_slot(bool on);
-  // Snapshot of the party, the grid (recruited and not excluded), the lock bitmap, the reserve and the shown records.
-  void open(const GameState& gs);
+  // Snapshot of the party, the grid (recruited and not excluded), the lock bitmap, the reserve and the shown records. `held`: more
+  // characters locked as the bitmap's are (party swap's TelePorterAnywhere, App::handle_script_menu).
+  void open(const GameState& gs, std::span<const int> held = {});
   // Relief Charm (memmenu2): the same grid; the relief member is SaveSlot::relief.
   void open_relief(const GameState& gs);
   bool active() const;

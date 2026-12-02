@@ -387,8 +387,8 @@ class FieldHost {
   virtual bool movie_playing() = 0;
 
   // ---- flow into other game modes -------------------------------------------------------------------------------------
-  // A3 / C9 (C9 passes id + 0x200)
-  virtual void request_battle(int battle_id, int arg, int flags) = 0;
+  // A3 / C9 (C9 passes id + 0x200); `scene_op` = the op was C9 (a story fight, party swap's KeepLineup)
+  virtual void request_battle(int battle_id, int arg, int flags, bool scene_op) = 0;
   // A3 C9 FE 10 wait; result goes to var 0x32
   virtual bool battle_active() = 0;
   // Cheats "No encounters": true = this A3 / C9 battle (`arg` = the op's raw battle id operand, `ent` = the executing
@@ -589,7 +589,7 @@ class NullHost : public FieldHost {
   void named_effect(NamedOp op, std::string_view name, int ent) override;
   void play_movie(int index, int flags) override;
   bool movie_playing() override;
-  void request_battle(int battle_id, int arg, int flags) override;
+  void request_battle(int battle_id, int arg, int flags, bool scene_op) override;
   bool battle_active() override;
   void request_map_jump(int room, int param) override;
   void set_movie_jump(int room, int param) override;

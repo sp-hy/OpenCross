@@ -108,7 +108,7 @@ void NullHost::fade_master_volume(int, int) { NOTE("fade_master_volume"); }
 void NullHost::named_effect(NamedOp, std::string_view, int) { NOTE("named_effect"); }
 void NullHost::play_movie(int, int) { NOTE("play_movie"); }
 bool NullHost::movie_playing() { NOTE("movie_playing"); return false; }
-void NullHost::request_battle(int, int, int) { NOTE("request_battle"); }
+void NullHost::request_battle(int, int, int, bool) { NOTE("request_battle"); }
 bool NullHost::battle_active() { NOTE("battle_active"); return false; }
 void NullHost::request_map_jump(int, int) { NOTE("request_map_jump"); }
 void NullHost::set_movie_jump(int, int) { NOTE("set_movie_jump"); }

@@ -1,5 +1,7 @@
 // occ scan <outdir> [--save <save.dat> <card> <slot>] [--room <stem>]: the static room-script scan (game/room_scan.h) as tables.
 //   events.csv    every event of every room: gives, takes, gold, battles, joins, roster changes, story sets, exits
+//   charrefs.csv  every place a script addresses a party member by character id, with its tests, whether it tests that member in
+//                 the party first and whether a running slot can reach it (checked = 0, reachable = 1: unchecked_characters counts it)
 //   treasure.csv  the chests and pickups (gives whose flag the room tests at load), with their stable ids
 //   battles.csv   every battle op with its encounter groups and the enemies in them
 //   enemies.csv   per enemy record: the rooms whose battles can field it and the lowest story value guarding them
@@ -150,11 +152,12 @@ int occ_scan(const vfs::Vfs& fs, const std::vector<std::string>& args) {
     }
   }
 
-  const game::ScriptScan scan = game::scan_rooms(fs);
+  const game::ScriptScan scan = game::scan_rooms(fs, true);
   std::filesystem::create_directories(out_dir);
   std::ofstream events(out_dir / "events.csv", std::ios::binary), treasure(out_dir / "treasure.csv", std::ios::binary),
       battles(out_dir / "battles.csv", std::ios::binary), enemies(out_dir / "enemies.csv", std::ios::binary),
-      summary(out_dir / "summary.txt", std::ios::binary);
+      summary(out_dir / "summary.txt", std::ios::binary), charrefs(out_dir / "charrefs.csv", std::ios::binary);
+  charrefs << "room,entity,slot,offset,character,checked,reachable,conds\n";
   events << "room,room_id,area,entity,role,slot,offset,kind,op,values,names,operand_var,flag,flag_guarded,flag_at_load,capacity_check,"
             "story_lo,story_hi,conds\n";
   treasure << "key,flag,chest,gives,sites,areas,story_lo,story_hi,conds" << (slot ? ",opened" : "") << "\n";
@@ -174,6 +177,10 @@ int occ_scan(const vfs::Vfs& fs, const std::vector<std::string>& args) {
       continue;
     }
     const std::string area = area_of(room.stem);
+    for (const script::CharRef& ref : room.scan.char_refs) {
+      charrefs << std::format("{},{},{},{:04X},{},{},{},{}\n", room.stem, ref.entity, ref.slot, ref.offset, ref.character, script::is_checked(ref) ? 1 : 0,
+                              ref.reachable ? 1 : 0, csv(join_conds(ref.conds)));
+    }
     for (const script::ScanEvent& event : room.scan.events) {
       ++kind_count[event.kind];
       if (event.values.empty() && event.kind != script::EventKind::SetFlag) ++unresolved;
@@ -365,9 +372,14 @@ int occ_scan(const vfs::Vfs& fs, const std::vector<std::string>& args) {
   }
 
   u32 steps = 0;
-  for (const auto& room : scan.rooms) steps += room.scan.steps;
+  std::string cut;
+  for (const auto& room : scan.rooms) {
+    steps += room.scan.steps;
+    if (room.scan.walk_cut) cut += " " + room.stem;
+  }
   std::string text = std::format("rooms {} (failed {}), walk steps {}, scan {:.1f} ms (reading and decoding the rooms {:.1f} ms)\n",
                                  scan.rooms.size(), failed_rooms, steps, scan.milliseconds, scan.read_milliseconds);
+  text += std::format("walks stopped short (every slot counts as reachable for charrefs):{}\n", cut.empty() ? " none" : cut);
   std::vector<const game::RoomScan*> slowest;
   for (const auto& room : scan.rooms) slowest.push_back(&room);
   std::sort(slowest.begin(), slowest.end(), [](const auto* lhs, const auto* rhs) { return lhs->milliseconds > rhs->milliseconds; });
