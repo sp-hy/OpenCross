@@ -161,4 +161,9 @@ struct Resolved {
 Resolved resolve(std::span<const ModInput> mods, std::span<const std::pair<std::string, std::string>> overrides,
                  std::span<const Feature> features = table());
 
+// Party swap's Swap command in battle: with the feature on, and with NeedsTelePorter only once the Tele-Porter (key item 1) is owned.
+bool party_swap_command(const Resolved& resolved, bool has_tele_porter);
+// Party swap's TelePorterAnywhere: the Tele-Porter usable wherever the key-item list opens (only with the feature on).
+bool tele_porter_anywhere(const Resolved& resolved);
+
 }  // namespace oc::features

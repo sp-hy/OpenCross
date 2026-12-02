@@ -82,7 +82,7 @@ bool FieldVM::exec_game(u8 op) {
       if (!host_.system_ready()) break;
       self.flags270 |= flag270::kInputLock;
       gflags_ |= gflag::kInputLock;
-      host_.request_battle(operand_u(1) + (op == 0xC9 ? 0x200 : 0), operand_u(3), operand_u(5));
+      host_.request_battle(operand_u(1) + (op == 0xC9 ? 0x200 : 0), operand_u(3), operand_u(5), op == 0xC9);
       advance(7);
       break;
     case 0xA4: set_global(Global::SubmergedOtPush, operand_u(1)); advance(3); break;

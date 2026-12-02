@@ -1,0 +1,47 @@
+# Party swap with KeepLineup in a story fight (party_swap_scene.ini). Cape Howl (mis_b02e): the scene puts Kid into the party for her
+# fight with Karsh, Solt and Peppor (C9 BATTLE_200, scene 0x186); after the fight it addresses her by character id, names her and
+# goes on in mis_b03e, which starts Kid's slot-13 script and waits for the flag it sets. Kid swaps out for Poshul (recruited, on the
+# bench); after a story fight the formation comes back, so the scene goes on with Kid. Without that the wait in mis_b03e never ends.
+# Shots: pss_01 field, pss_02 the swap list, pss_03 Poshul in, pss_04 the scene after the fight (Kid back in it), pss_05 mis_b03e.
+0 wait flow field 600
+- request party_add 12                # Poshul: recruited, the scene puts her on the bench
+- read 30
+- wait idle 600
+- load mis_b02e 2                     # entrance 2: the scene (entity 16 starts it on entry)
+- wait 5
+- screenshot pss_01_field.png
+- wait movie start 3000               # Kid's movie
+- tap confirm
+- wait movie end 6000
+- wait battle start 6000              # Karsh's lines
+- wait 30
+- tap confirm                         # skip the intro shots
+- wait 400
+- tap right                           # R1: the second PC's menu (Kid)
+- wait 30
+- assert battle menu 1 000
+- tap down
+- wait 8
+- tap down
+- wait 8
+- tap down
+- wait 8
+- tap confirm                         # Swap: the list opens
+- wait 20
+- screenshot pss_02_list.png
+- tap confirm                         # Poshul
+- wait 120
+- screenshot pss_03_swapped.png
+- mash until message 26 9000          # the fight (Attack), the results, Peppor's first line after it
+- assert party 0,1,-                  # a story fight: the formation came back
+- mash until message 29 3000          # Kid's first line, spoken by the party slot that holds her
+- screenshot pss_04_scene.png
+- mash until menu open 6000           # FE 4A: Kid's name entry
+- wait 30
+- tap down
+- tap confirm                         # Confirm: keep the name
+- wait room mis_b03e 1800
+- mash until message 7 6000           # Kid's line after the scene's wait for her slot-13 script (room var 0x040A)
+- assert party 0,1,-
+- screenshot pss_05_next_room.png
+- quit

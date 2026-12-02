@@ -6,6 +6,7 @@
 #include <SDL3/SDL_scancode.h>
 
 #include <algorithm>
+#include <chrono>
 #include <exception>
 #include <format>
 #include <string>
@@ -18,6 +19,7 @@
 #include "render/imgui_mods_tab.h"
 #include "script/field_host.h"
 #include "script/field_vm.h"
+#include "script/script_scan.h"
 
 namespace oc::app {
 
@@ -220,8 +222,34 @@ void App::handle_script_menu(const game::FieldWorld::MenuRequest& rq) {
         party_screen.set_reserve_size(features.enabled(features::kPartySwap) ? features.value(features::kPartySwap, "Reserve") : 0);
         party_screen.set_return_to_slot(features.enabled(features::kPartyScreen) && features.value(features::kPartyScreen, "ReturnToSlot") != 0);
         // Argument 1 opens the Relief Charm variant.
-        if (rq.arg == 1) party_screen.open_relief(world.game_state());
-        else party_screen.open(world.game_state());
+        if (rq.arg == 1) {
+          party_screen.open_relief(world.game_state());
+          return;
+        }
+        // A Tele-Porter used where only party swap's TelePorterAnywhere allows it: the members the room's scripts address without
+        // testing them in the party first stay, as locked ones do (leaving the room frees them).
+        std::vector<int> held;
+        if (rq.hold_room_members) {
+          const std::vector<int> party = world.party_chars();
+          const script::FieldVM& vm = world.vm();
+          const auto read_var = [&](int var) { return static_cast<int>(vm.var(static_cast<u16>(var))); };
+          const auto entry_var = [&](int var) { return world.entry_var(var); };
+          const auto parked = [&](int entity, int slot) { return vm.slot_parked(entity, slot); };
+          const auto inactive = [&](int entity) {
+            return entity < static_cast<int>(vm.entity_count()) && (vm.entity(entity).flags38 & script::flag38::kInactive) != 0;
+          };
+          const auto start = std::chrono::steady_clock::now();
+          const script::RoomScanResult scan = script::scan_script(vm.module(), true);
+          // The scan's ids are script ids: from 51 the room owner's own characters.
+          for (const int script_id : script::unchecked_characters(scan, read_var, inactive, entry_var, parked))
+            if (const int character = world.script_character(script_id); std::find(party.begin(), party.end(), character) != party.end())
+              held.push_back(character);
+          const double milliseconds = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+          std::string ids;
+          for (const int character : held) ids += std::format("{}{}", ids.empty() ? "" : ",", character);
+          log::info("party screen: Tele-Porter where the room does not allow it, held [{}] (room scan {:.1f} ms)", ids, milliseconds);
+        }
+        party_screen.open(world.game_state(), held);
         return;
       }
       if (flow_ready) {
