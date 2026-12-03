@@ -308,6 +308,7 @@ bool host_script_lands_hits(const bseq::Table& table) {
   for (const int variant : {0, 7})
     for (const int hit : {0, 2}) {
       bseq::Vm vm;
+      vm.probe = true;
       if (!vm.start(&table, 0, variant)) continue;
       bseq::Ctx ctx;
       ctx.clip_frames = [](int) { return 8; };
