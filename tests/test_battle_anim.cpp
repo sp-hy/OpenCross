@@ -121,6 +121,29 @@ void test_vm_trace_sink() {
   bseq::Vm::sink = nullptr;
 }
 
+// A probe's writes to the global words stay its own; another VM's are seen by every VM.
+void test_vm_probe_shared() {
+  // GetAction into global word 0 and local 1; end
+  bseq::Table table;
+  CHECK(table.parse(make_block({0x43, 0x80, 0x01, 0x00}, {0x00})));
+  const bseq::Vm::Shared before = bseq::Vm::shared();
+  bseq::Vm::set_global(0, 0);
+  auto play = [&table](bool probe) {
+    bseq::Vm vm;
+    vm.probe = probe;
+    if (!vm.start(&table, 0, 0)) return;
+    bseq::Ctx ctx;
+    ctx.action_a = 5;
+    std::vector<bseq::Event> out;
+    vm.tick(ctx, out);
+  };
+  play(true);
+  CHECK(bseq::Vm::global(0) == 0);
+  play(false);
+  CHECK(bseq::Vm::global(0) == 5);
+  bseq::Vm::restore(before);
+}
+
 // GetOption / GetBeta / GetNumberTarget write the running unit's control-block words into their output variables.
 void test_vm_unit_queries() {
   bseq::Table table;
@@ -997,6 +1020,7 @@ int main() {
   test_retail_arc();
   test_vm_basic();
   test_vm_trace_sink();
+  test_vm_probe_shared();
   test_camera_axes();
   test_vm_weapon_show();
   test_vm_round35_ops();
