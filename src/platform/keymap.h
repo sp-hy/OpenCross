@@ -12,6 +12,8 @@
 //   SelectRight   J           E            R1
 //   SlowSpeed     F1          -            L2 (RDE's slow mode)
 //   FastSpeed     F2          -            R2 (RDE's fast mode)
+//   ScrollUp      Page Up     -            right stick up (OpenCross: scrolls a description box)
+//   ScrollDown    Page Down   -            right stick down
 // Plus fixed keys outside the sets: Space = Start (the pause screen), K = Select (change the lead character), T = open the multiplayer chat
 // (Enter is the first set's Ok).
 #include <SDL3/SDL_scancode.h>
@@ -26,7 +28,7 @@ constexpr SDL_Scancode kStartKey = SDL_SCANCODE_SPACE, kSelectKey = SDL_SCANCODE
 constexpr int kStartVk = 0x20, kSelectVk = 0x4B;
 constexpr SDL_Scancode kChatKey = SDL_SCANCODE_T;
 
-enum class Action { Up, Down, Left, Right, Ok, Cancel, Item, Menu, SelectLeft, SelectRight, SlowSpeed, FastSpeed, Count };
+enum class Action { Up, Down, Left, Right, Ok, Cancel, Item, Menu, SelectLeft, SelectRight, SlowSpeed, FastSpeed, ScrollUp, ScrollDown, Count };
 
 // SDL scancodes of both sets (0 = unbound).
 std::array<int, 2> action_keys(Action action);

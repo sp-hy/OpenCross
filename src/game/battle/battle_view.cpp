@@ -163,6 +163,10 @@ void BattleView::unload_scene() {
   stage_scene_.clear();
   battle_.reset();
   pops_.clear();
+  label_used_.fill(false);
+  float_labels_.clear();
+  float_pending_.clear();
+  float_after_.clear();
   pop_rects_ = {};
   log_.clear();
   ops_.clear();
@@ -260,6 +264,7 @@ bool BattleView::start(int scene_id, std::vector<battle::PartyMember> party, con
 
 bool BattleView::begin_load(int scene_id, std::vector<battle::PartyMember> party, const StartOptions& opt) {
   if (!ready_) return false;
+  desc_text_ = ui::ScrollText{};
   load_ = std::make_unique<LoadJob>();
   load_->scene = scene_id;
   load_->party = std::move(party);
@@ -385,6 +390,18 @@ void BattleView::run_load_step(LoadJob& job) {
   bopt.swap_reserve = opt.swap_reserve;
   bopt.drops = opt.drops;
   bopt.enemy_tuning = opt.enemy_tuning;
+  float_text_ = opt.float_text;
+  hide_status_messages_ = opt.hide_status_messages;
+  hide_steal_messages_ = opt.hide_steal_messages;
+  hide_seal_messages_ = opt.hide_seal_messages;
+  hide_guard_messages_ = opt.hide_guard_messages;
+  float_tone_ = opt.float_tones;
+  float_any_ = std::any_of(float_text_.begin(), float_text_.end(), [](u8 place) { return place != bfloat::kOff; });
+  bopt.text_events = float_any_;
+  if (float_any_ && vfs_ && label_miss_[2] > 0 && (label_scale_ == 0 || label_lang_ != lang_)) {
+    label_lang_ = lang_;
+    init_label_art(*vfs_, label_miss_[0], label_miss_[1], label_miss_[2]);
+  }
   bopt.unnamed_kid_label = data::unnamed_kid_label(lang_);
   bopt.enemy_names.resize(tables_->enemies.size());
   // The enemies' names are only shown by the HUD.

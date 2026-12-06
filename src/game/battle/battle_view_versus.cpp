@@ -147,6 +147,7 @@ void BattleView::map_event(battle::ActionEvent& event) const {
   event.aim = rules_unit(event.aim);
   for (u8& unit : event.group)
     if (unit < battle::kUnits) unit = static_cast<u8>(rules_unit(unit));
+  for (battle::TextEvent& text : event.texts) text.unit = rules_unit(text.unit);
   event.trap = view_trap(event.trap);
   event.trap_before = view_trap(event.trap_before);
 }
@@ -167,7 +168,7 @@ battle::Outcome BattleView::presented_outcome() const {
 bool BattleView::start_versus_rules(const VersusSetup& setup) {
   // The scene script's state of an earlier battle goes (no script runs in a versus battle).
   brain_.begin_battle(*battle_, *rng_);
-  if (!battle_->start_versus(setup.side_a, setup.side_b, setup.battlefield, setup.opening_stamina)) return false;
+  if (!battle_->start_versus(setup.side_a, setup.side_b, setup.battlefield, setup.opening_stamina, float_any_)) return false;
   versus_seed_ = setup.seed;
   versus_seq_ = 0;
   versus_focus_ = versus_turn_seen_ = -1;

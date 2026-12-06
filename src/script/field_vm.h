@@ -153,6 +153,12 @@ class FieldVM {
   // An editor's request for one script (route `request script`): start_script, or when the slot is live already (the room's own scene
   // started it before) that record becomes the asked-for one: a trace counts it as the scene's (scene_state).
   bool request_script(int ent, int slot, int cls);
+  // The code of script `slot` of `ent` will not run again: the slot, and every slot of the entity sharing its code, has a live
+  // record parked on STOP_EXEC (3B), and the entity's call stack is empty (a RETURN of another record pops the shared stack: with a
+  // record parked inside a subroutine it could resume the caller's code). Starts of a live slot are ignored (start_script), so only
+  // the entity's own 03 / 04 (or a failed room jump, finish_jump_failed: the touch, talk and collision classes 2-4) can make it run
+  // again.
+  bool slot_parked(int ent, int slot) const;
 
   // ---- state access --------------------------------------------------------------------------------------------------
   const FieldScriptModule& module() const { return mod_; }

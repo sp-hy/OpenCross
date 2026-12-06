@@ -18,6 +18,7 @@
 #include "ui/menu/menu_common.h"
 #include "ui/menu/use_flow.h"
 #include "ui/ps1_font.h"
+#include "ui/scroll_text.h"
 
 namespace oc::ui {
 
@@ -51,6 +52,8 @@ struct Nav {
   bool held_up = false, held_down = false, held_left = false, held_right = false, l2 = false, r2 = false;
   // The keyboard's PageUp / PageDown / Home / End (the scrolling pages).
   bool page_up = false, page_down = false, home = false, end = false;
+  // A description box's scroll step (ScrollKeys): -1 a line up, +1 down.
+  int scroll = 0;
 };
 
 struct Cmd {
@@ -197,6 +200,10 @@ struct MainMenu::Impl {
   // equip
   int eslot = 0, eq_cur = 0, eq_scroll = 0;
   bool eq_list = false;
+  // Detail panel tweaks (feature kDetailedDescriptions): the description boxes of the equipment and Elements screens, scrolled by line.
+  DescriptionOptions desc;
+  ScrollText eq_text, el_text;
+  ScrollKeys scroll_keys;
   // key items / settings / save
   int ki_cur = 0, ki_scroll = 0;
   int set_cur = 0;
@@ -566,16 +573,40 @@ struct MainMenu::Impl {
   void element_row_tint(int id, float x, float y);
   Tex* plate_tex(int tile);
   void element_info(int id, float x, float y0, float y1, float pitch);
+  std::string element_target(int id);
   int colour_index(int character, int id) const;
   void plate(int character, int id, float x, float y);
   void empty_box(float x, float y);
   void grid_minimap(int character, float px, float py, int sel_row, int hold_id);
   void build_grid();
   void grid_help(int character);
+  std::string innate_caption(int character, int id);
+  // `character` -1 = no innate-colour caption (the use list).
+  void element_box(int character, int id, float x);
 
   // Defined in main_menu_draw.cpp.
   void tri(float x, float y, bool active);
   void scroll_arrow(float x, float y, bool up);
+  // The description box (frame 0x36 at (253, 332), 236 x 88) of the equipment and Elements screens with the detail panel tweaks:
+  // `rows` rows `pitch` apart from (x, y) at text size `rel`, wrapped at x 473; its arrows on the frame's right edge at the lists' arrow
+  // x (485), 3 inside its top and bottom as theirs. With SmallText every box takes the small text, 5 rows 15 apart from y 340; without,
+  // each keeps the game's own text and rows (element_info, rel 0.97: the Use list's line at y 342 and last description row at 398, the
+  // Allocate screens' at 344 and 403.5, 4 rows between them; the equipment box rel 0.74, 16 apart from y 340 as its waa_spec rows, 5 rows).
+  struct DescLayout {
+    float y, pitch, rel;
+    int rows;
+  };
+  static constexpr DescLayout kDescSmall{340, 15, 0.74f, 5}, kDescUseGame{342, 56.0f / 3, 0.97f, 4}, kDescAllocateGame{344, 59.5f / 3, 0.97f, 4},
+                              kDescEquipGame{340, 16, 0.74f, 5};
+  static constexpr float kDescRight = 473;
+  static constexpr float kDescArrowX = 485, kDescArrowUpY = 335, kDescArrowDownY = 417;
+  // `allocate`: the Allocate screens' box (else the Use list's).
+  const DescLayout& element_layout(bool allocate) const { return desc.small_text ? kDescSmall : allocate ? kDescAllocateGame : kDescUseGame; }
+  const DescLayout& equip_layout() const { return desc.small_text ? kDescSmall : kDescEquipGame; }
+  // The Elements screens' box (el_text) holding `paragraphs`, each wrapped to the box (main_menu_elements.cpp).
+  void paragraph_box(const std::vector<std::u32string>& paragraphs, float x, const DescLayout& layout);
+  // Draws `box`'s shown lines from x in `layout` and its arrows.
+  void desc_box(ScrollText& box, float x, const DescLayout& layout);
   void pointer(float x, float y, bool left);
   void btn(float x, float y, int slot_index, u32 colour = kWhite);
   void glyph_button(float x, float y, int button, u32 colour = kWhite, bool page_frames = false);
@@ -590,6 +621,7 @@ struct MainMenu::Impl {
   // Defined in main_menu_equip.cpp.
   void header_block(int character, float x, float y, int hmode);
   void build_equip();
+  void equip_description(int item);
   void build_keyitems();
 
   // Defined in main_menu_settings.cpp.

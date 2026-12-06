@@ -518,9 +518,11 @@ void FieldWorld::take_item(int id) {
     gs_->slot.set_key_item(*key_item, false);
   }
 }
-// Field key-item list. Only Tele-Porter (1), Relief Charm (61) and Smith Spirit (63) are usable, and only when the script allows it.
+// Field key-item list. Only Tele-Porter (1), Relief Charm (61) and Smith Spirit (63) are usable, and only when the script allows it
+// (the Tele-Porter anywhere with party swap's TelePorterAnywhere).
 bool FieldWorld::key_item_usable(int item) const {
   if (item != 1 && item != 61 && item != 63) return true;
+  if (item == 1 && tele_porter_anywhere_) return true;
   return vm_.var(0x46) == 1 && vm_.var(0x3C) == 1;
 }
 // USED_KEY_ITEM (variable 0x2A) holds the key item's script id: 0x400 + n, past 64 the running room's owner's own id (0 when it lists
@@ -536,7 +538,7 @@ void FieldWorld::use_key_item(int item) {
   // Tele-Porter: the FE 5B party screen. Smith Spirit: the FE 68 smith (shop id = var 0x4A). Relief Charm: party screen to
   // pick the relief member (arg 1).
   if (item == 1) {
-    menu_req_ = {script::MenuKind::PartyScreen, 0};
+    menu_req_ = {script::MenuKind::PartyScreen, 0, !(vm_.var(0x46) == 1 && vm_.var(0x3C) == 1)};
   } else if (item == 63) {
     menu_req_ = {script::MenuKind::WeaponShop, script_shop(script::MenuKind::WeaponShop, vm_.var(0x4A)).value_or(-1)};
   } else {

@@ -54,7 +54,7 @@ std::optional<script::FieldScriptModule> load_room_script(const vfs::Vfs& files,
   return script::FieldScriptModule::parse(*script, error);
 }
 
-ScriptScan scan_rooms(const vfs::Vfs& files) {
+ScriptScan scan_rooms(const vfs::Vfs& files, bool with_char_refs) {
   using Clock = std::chrono::steady_clock;
   auto since = [](Clock::time_point from) { return std::chrono::duration<double, std::milli>(Clock::now() - from).count(); };
   const auto start = Clock::now();
@@ -71,7 +71,7 @@ ScriptScan scan_rooms(const vfs::Vfs& files) {
     read_times[i] = since(read_start);
     if (module) {
       room.error.clear();
-      room.scan = script::scan_script(*module);
+      room.scan = script::scan_script(*module, with_char_refs);
     }
     room.milliseconds = since(read_start);
   });

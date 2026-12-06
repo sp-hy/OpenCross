@@ -1,0 +1,27 @@
+# Party swap's TelePorterAnywhere holds the members the room counts on (party_swap_teleporter.ini). crn_b13i addresses Starky by
+# character id without testing him in the party first, and does not allow the Tele-Porter, so its party screen locks him: confirm on
+# his slot is refused (sfx 0x18) and the party stays as it was. Without the lock the same presses open the grid and swap him with Serge.
+# Shots: pst_01 the party screen, pst_02 after confirm on Starky's slot.
+0 wait flow field 600
+- request party_add 25                # Starky in slot 1; the grid holds only the party, so the screen can be left with it as it is
+- request keyitem 1                   # the Tele-Porter
+- read 30
+- wait idle 600
+- tap item                            # the key-item list
+- wait 40
+- tap confirm                         # the Tele-Porter: its party screen
+- wait 150
+- screenshot pst_01_screen.png
+- tap right                           # Starky's slot
+- wait 20
+- tap confirm                         # held: refused (unheld: the grid opens)
+- wait 20
+- tap confirm                         # (unheld: swaps the grid's first member in)
+- wait 20
+- screenshot pst_02_try.png
+- tap cancel
+- wait 20
+- tap cancel
+- wait idle 900
+- assert party 0,25,-
+- quit

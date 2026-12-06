@@ -10,13 +10,17 @@
 
 namespace oc::features {
 
-// One setting of a feature: an integer (an on / off setting is 0 / 1) with its default and its range.
+// One setting of a feature: an integer (an on / off setting is 0 / 1) with its default and its range. `bits`: a name for each bit, from
+// bit 0, for a setting that is a set of switches (min 0, max all bits set); the Mods tab then shows an icon toggle per bit, drawn by its name.
+// `colour`: the value is a colour 0xRRGGBB (min 0, max 0xFFFFFF); the Mods tab shows a colour swatch that opens a picker.
 struct Setting {
   const char* key;
   int def;
   int min;
   int max;
   const char* label;
+  std::span<const char* const> bits = {};
+  bool colour = false;
 };
 
 // One feature. `id` = the number GET_FEATURE_LEVEL (field script FE C0) takes, `level` = the version this build implements, `section` =
@@ -45,6 +49,8 @@ constexpr int kPartyScreen = 3;
 constexpr int kModelSources = 5;
 constexpr int kButtonPanel = 6;
 constexpr int kRandomizer = 7;
+constexpr int kFloatingText = 8;
+constexpr int kDetailedDescriptions = 9;
 
 std::span<const Feature> table();
 // nullptr when the build has no such feature. Sections compare case-insensitively.
@@ -160,5 +166,10 @@ struct Resolved {
 // `overrides` = opencross.ini [Features] entries: "<Section>.<Key>" = value; they win over every mod.
 Resolved resolve(std::span<const ModInput> mods, std::span<const std::pair<std::string, std::string>> overrides,
                  std::span<const Feature> features = table());
+
+// Party swap's Swap command in battle: with the feature on, and with NeedsTelePorter only once the Tele-Porter (key item 1) is owned.
+bool party_swap_command(const Resolved& resolved, bool has_tele_porter);
+// Party swap's TelePorterAnywhere: the Tele-Porter usable wherever the key-item list opens (only with the feature on).
+bool tele_porter_anywhere(const Resolved& resolved);
 
 }  // namespace oc::features

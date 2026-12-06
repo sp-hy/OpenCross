@@ -647,6 +647,20 @@ void MainMenu::Impl::scroll_arrow(float x, float y, bool up) {
     rect(PX(x), PY(y), PX(9), PY(5), kGold);
 }
 
+void MainMenu::Impl::desc_box(ScrollText& box, float x, const DescLayout& layout) {
+  for (int row = 0; row < box.rows(); ++row) {
+    const int index = box.top() + row;
+    if (index >= static_cast<int>(box.lines().size())) break;
+    float pen = x;
+    for (const TextSpan& span : box.lines()[static_cast<size_t>(index)]) {
+      TP(pen, layout.y + layout.pitch * static_cast<float>(row), span.text, span.colour != 0 ? span.colour : kText, layout.rel);
+      pen += twp(span.text, layout.rel);
+    }
+  }
+  if (box.more_above()) scroll_arrow(kDescArrowX, kDescArrowUpY, true);
+  if (box.more_below()) scroll_arrow(kDescArrowX, kDescArrowDownY, false);
+}
+
 // Animated side pointer: frame 1 (quad (1,0,5,9)) / frame 3 ((6,0,-5,9): frame 1 mirrored) of the
 // menutim "roll" texture (24 x 10; menutim_31.png = 4x), 5 x 9 PS1 px at (x, y). `acc += 0x3000` per frame, reset after passing 0x40000 (23-frame
 // period); the caller subtracts / adds `acc >> 16`.

@@ -207,6 +207,21 @@ bool FieldVM::request_script(int ent, int slot, int cls) {
   return true;
 }
 
+bool FieldVM::slot_parked(int ent, int slot) const {
+  if (ent < 0 || ent >= static_cast<int>(ents_.size()) || slot < 0 || slot >= kScriptSlots) return false;
+  const Entity& entity = ents_[static_cast<size_t>(ent)];
+  if (entity.depth != 0) return false;
+  const u16 ptr = mod_.script_ptr(static_cast<size_t>(ent), static_cast<size_t>(slot));
+  for (int alias = 0; alias < kScriptSlots; ++alias) {
+    if (alias != slot && mod_.script_ptr(static_cast<size_t>(ent), static_cast<size_t>(alias)) != ptr) continue;
+    bool parked = false;
+    for (const ScriptRecord& record : entity.rec)
+      if (record.state != kRecIdle && record.id == alias && mod_.code_byte(record.pc) == 0x3B) parked = true;
+    if (!parked) return false;
+  }
+  return true;
+}
+
 bool FieldVM::trigger_action(int ent) {
   if (ent < 0 || ent >= static_cast<int>(ents_.size())) return false;
   Entity& entity = ents_[static_cast<size_t>(ent)];

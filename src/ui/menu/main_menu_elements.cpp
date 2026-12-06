@@ -7,11 +7,13 @@
 #include "platform/config.h"
 #include "ui/menu/menu_common.h"
 #include "ui/menu/ps1_art.h"
+#include "ui/shop/shop_logic.h"
 
 namespace oc::ui {
 
 // The state machine is UseFlow; the screen maps the pad onto it and plays its sound.
 void MainMenu::Impl::update_use(const Nav& nav) {
+  if (desc.enabled) el_text.move(nav.scroll);
   const UseFlow::Result result = use.step({nav.up, nav.down, nav.left, nav.right, nav.ok, nav.cancel}, *gs, kVisibleRows);
   stand_in = use.stand_in;
   if (result.sfx != 0) sfx(result.sfx);
@@ -396,6 +398,7 @@ void MainMenu::Impl::update_grid_cells(const Nav& nav) {
 // L1 / R1 (not while a roster character stands in) re-enter the screen with the next member.
 void MainMenu::Impl::update_grid(const Nav& nav) {
   if (frames < grid_unlock) return;
+  if (desc.enabled) el_text.move(nav.scroll);
   if ((nav.l1 || nav.r1) && stand_in < 0) {
     cycle_member(nav.l1 ? -1 : 1);
     grid_reset();
@@ -461,7 +464,8 @@ void MainMenu::Impl::build_use() {
     const int id = gs->slot.elements[static_cast<size_t>(list[static_cast<size_t>(use.list_cur)])].id;
     // The JP disc puts the line 2 pixels and the description 6.5 higher.
     const bool console = font_build(face_gn, import::Ps1Font::Build::Console);
-    element_info(id, 260, console ? 340.0f : 342.0f, console ? 372.0f : 378.5f, 19.5f);
+    if (desc.enabled) element_box(-1, id, 260);
+    else element_info(id, 260, console ? 340.0f : 342.0f, console ? 372.0f : 378.5f, 19.5f);
   }
   group(Centre);
   message(PX(268), PY(412));
@@ -487,9 +491,42 @@ Tex* MainMenu::Impl::plate_tex(int tile) {
   return texs.load(path);
 }
 
-// Element info lines of the Elements screens from x: "Lv", the level, plus-minus and the level reach, then the target text (description
-// line 0, e.g. "Single Ally (Consum.)") at y0, wrapped at a space onto the next line (x, y0 + 18) when it would pass x 462; the two
-// description lines at y1 (+ pitch).
+// The target text of the Elements screens' info line, built from the element record, never from the description's row 0 (which reads
+// "Tech - Single Enemy" for a tech, or "Modify Field (Consum.)" for a trap): record byte +4 bit 0x04 = "Self", else the side and all /
+// single as the shop reads them (shop::element_target_word), as the menu text's target pairs, or its side and range words joined where a
+// table has no pair. A consumable (MenuRules::el_stack) adds the language's tag, the closing parenthesis group of its description row 0
+// ("(Consum.)", none in Japanese).
+std::string MainMenu::Impl::element_target(int id) {
+  const data::ElemRec* record = rules->elem(id);
+  if (!record) return {};
+  const u8 flags = record->raw[4];
+  std::string target;
+  if (flags & 0x04) {
+    target = menu_str(0x801F2A04, "Self");
+  } else {
+    const shop::TargetWord word = shop::element_target_word(flags);
+    const int side = static_cast<int>(word.side);
+    const bool enemy = word.side != shop::TargetSide::Ally, ally = word.side != shop::TargetSide::Enemy;
+    // Columns in TargetSide order: enemy, ally, both.
+    static constexpr u32 kPair[2][3] = {{0x801F29C9, 0x801F29CA, 0x801F29CB}, {0x801F29D1, 0x801F29D2, 0x801F29D3}};
+    static const char* const kEnglish[2][3] = {{"Single Enemy", "Single Ally", "Single Ally/Enemy"}, {"All Enemies", "All Allies", "All Enemies/Allies"}};
+    target = menu_str(kPair[word.all][side], "");
+    if (target.empty()) {
+      const std::string parts = (enemy ? menu_str(0x801F29B8, "") : "") + (ally ? menu_str(0x801F29C0, "") : "") + menu_str(word.all ? 0x801F29D0 : 0x801F29C8, "");
+      target = parts.empty() ? kEnglish[word.all][side] : parts;
+    }
+  }
+  if (rules->el_stack(id)) {
+    const std::string* row = lt.sysmes((0x1Au << 16) | static_cast<u32>(id * 3), lang);
+    const std::string row0 = row ? trim(*row) : std::string();
+    if (const size_t open = row0.rfind('('); open != std::string::npos && row0.back() == ')') target += " " + row0.substr(open);
+  }
+  return target;
+}
+
+// Element info lines of the Elements screens from x: "Lv", the level, plus-minus and the level reach, then the target text (element_target,
+// e.g. "Single Ally (Consum.)") at y0, wrapped at a space onto the next line (x, y0 + 18) when it would pass x 462; the two description
+// lines (rows 1 and 2) at y1 (+ pitch).
 void MainMenu::Impl::element_info(int id, float x, float y0, float y1, float pitch) {
   constexpr float kRel = 0.97f, kRightEdge = 462, kWrapPitch = 18;
   // The JP disc lays the line out in the console font's cells, 28 pixels further right (its frame stands 27 further right): the level's
@@ -509,7 +546,7 @@ void MainMenu::Impl::element_info(int id, float x, float y0, float y1, float pit
     TP(x + cols.sign, y0, U"\u00B1", kName, kRel);
     Digits(x + cols.reach, y0, padded_number(record->raw[0x12] & 0xF, 1), 16, kName);
   }
-  const std::string target = description(0);
+  const std::string target = element_target(id);
   size_t cut = target.size();
   while (cut != std::string::npos && cut > 0 && twp(utf32(target.substr(0, cut)), kRel) > kRightEdge - x - cols.target)
     cut = target.rfind(' ', cut - 1);
@@ -521,12 +558,62 @@ void MainMenu::Impl::element_info(int id, float x, float y0, float y1, float pit
       TPfit(x, y1 + pitch * static_cast<float>(line - 1), utf32(text_line), 470 - x, kName, kRel);
 }
 
+// The grid's caption under an element that works only for one innate colour: "(Only if innate color <colour>)", the colour of the
+// element's own colour bit when the character can use it.
+std::string MainMenu::Impl::innate_caption(int character, int id) {
+  const int colour_mask = colour_index(character, id) >= 0 ? rules->el_colour(id) : 0;
+  int ci = 0;
+  for (int bit_index = 2; bit_index < 8; ++bit_index)
+    if (colour_mask & (1 << bit_index)) ci = bit_index - 2;
+  std::string caption = menu_str(0x801F2A88, "(Only if innate color %s)");
+  const std::string cn = trim(menu_str(0x801F4A30 + 3u * static_cast<u32>(ci), ""));
+  if (const size_t marker = caption.find("%s"); marker != std::string::npos) caption.replace(marker, 2, cn);
+  return caption;
+}
+
+// Detail panel tweaks: the Elements screens' box (desc_box in element_layout): the element's line ("Lv", the level, plus-minus and
+// the level reach, then the target text, element_target; with ConsumIcon a consumable's "(Consum.)" as its x1 icon), with
+// StatusChance the status chance line (description_text.h), the innate-colour caption (character >= 0: the grid), then the description
+// (rows 1 and 2 as one paragraph, join_rows), all wrapped to the box. `id` 0 = an empty box.
+void MainMenu::Impl::element_box(int character, int id, float x) {
+  std::vector<std::u32string> paragraphs;
+  const auto add = [&](std::u32string text) { paragraphs.push_back(std::move(text)); };
+  const auto description = [&](int line) {
+    const std::string* row = lt.sysmes((0x1Au << 16) | static_cast<u32>(id * 3 + line), lang);
+    return row ? *row : std::string();
+  };
+  if (id > 0) {
+    std::u32string head = utf32(menu_str(0x801F29B0, "Lv")) + U" " + utf32(std::to_string(rules->el_level(id)));
+    const data::ElemRec* record = rules->elem(id);
+    if (record) head += U" ±" + utf32(std::to_string(record->raw[0x12] & 0xF));
+    std::u32string target = utf32(element_target(id));
+    if (desc.consum_icon) target = consum_icon_target(std::move(target), element_name(id));
+    if (!target.empty()) head += U" " + target;
+    add(head);
+    if (record && desc.status_chance)
+      if (const std::u32string chance = status_chance_line(*record, lt, lang); !chance.empty()) add(chance);
+    if (character >= 0 && rules->el_innate_only(id)) add(utf32(innate_caption(character, id)));
+    if (const std::u32string paragraph = join_rows({description(1), description(2)}); !paragraph.empty()) add(paragraph);
+  }
+  paragraph_box(paragraphs, x, element_layout(character >= 0));
+}
+
+void MainMenu::Impl::paragraph_box(const std::vector<std::u32string>& paragraphs, float x, const DescLayout& layout) {
+  std::vector<TextLine> lines;
+  for (const std::u32string& text : paragraphs)
+    for (TextLine& line : wrap_spans({{text, kName}}, kDescRight - x, [&](std::u32string_view str) { return twp(std::u32string(str), layout.rel); }))
+      lines.push_back(std::move(line));
+  el_text.show(std::move(lines), layout.rows);
+  desc_box(el_text, x, layout);
+}
+
 // ---- element grid: grid half on the left, stock list + description on the right
 // Colour index of an element for the plates / minimap: 0..5 = green, white, black, red, yellow, blue; 7 = multi; -1 none.
-// Fixed elements (pgdat flag 0x200) take the member's innate colour.
+// Fixed elements (pgdat flag 0x200) take the member's innate colour; `character` -1 = the record's own colour (the Allocate stock list
+// draws a tech in its record's colour, whoever looks at it).
 int MainMenu::Impl::colour_index(int character, int id) const {
   if (id <= 0) return -1;
-  const int bit = rules->el_fixed(id) ? gs->innate(character) : rules->el_colour(id);
+  const int bit = character >= 0 && rules->el_fixed(id) ? gs->innate(character) : rules->el_colour(id);
   if ((bit & 0xFC) == 0xFC) return 7;
   int colour = -1;
   for (int bit_index = 2; bit_index < 8; ++bit_index)
@@ -700,7 +787,7 @@ void MainMenu::Impl::build_grid() {
     }
     const auto& stack = gs->slot.elements[static_cast<size_t>(list[static_cast<size_t>(idx)])];
     if (element_dim(character, stack.id)) col = ps1_colour(0x404040);
-    plate(character, stack.id, 275, yp);
+    plate(-1, stack.id, 275, yp);
     const std::u32string nm = element_name(stack.id);
     const float rel = fit_rel(nm, 124, 0.9f);
     TP(301.0f + (128.0f - twp(nm, rel)) * 0.5f, yt, nm, col, rel);
@@ -732,21 +819,14 @@ void MainMenu::Impl::build_grid() {
   if (focus == 0 && (prompt != GridPrompt::None || list_cur < 2)) {
     grid_help(character);
   } else {
+    // Any id with a record, techs included (a tech in the grid or returned to the stock): the game describes them as elements.
     const int id = focus == 1 ? gs->cell_element(character, cell_row, cell_col) : list_element(list_cur);
-    if (rules->is_element(id)) {
+    if (desc.enabled) {
+      element_box(character, rules->elem(id) ? id : 0, 260);
+    } else if (rules->elem(id)) {
       // The JP disc puts the description 4 pixels higher.
       element_info(id, 260, 344, font_build(face_gn, import::Ps1Font::Build::Console) ? 380.0f : 384.0f, 19.5f);
-      if (rules->el_innate_only(id)) {
-        const int colour_mask = colour_index(character, id) >= 0 ? rules->el_colour(id) : 0;
-        int ci = 0;
-        for (int bit_index = 2; bit_index < 8; ++bit_index)
-          if (colour_mask & (1 << bit_index)) ci = bit_index - 2;
-        const std::string fmt = menu_str(0x801F2A88, "(Only if innate color %s)");
-        const std::string cn = trim(menu_str(0x801F4A30 + 3u * static_cast<u32>(ci), ""));
-        std::string caption = fmt;
-        if (const size_t marker = caption.find("%s"); marker != std::string::npos) caption.replace(marker, 2, cn);
-        TPfit(260, 362, utf32(caption), 210, kName, 0.74f);
-      }
+      if (rules->el_innate_only(id)) TPfit(260, 362, utf32(innate_caption(character, id)), 210, kName, 0.74f);
     }
   }
   group(Centre);
@@ -776,6 +856,14 @@ void MainMenu::Impl::grid_help(int character) {
     case GridPrompt::FillBlanks: entry = 6; break;
     case GridPrompt::Sort: entry = 7; break;
     default: break;
+  }
+  // Detail panel tweaks: a label row's text (entries 0..3) as one paragraph in the Elements box, wrapped and scrolled as an element's.
+  if (desc.enabled && entry < 4) {
+    std::vector<std::string> rows;
+    for (int line = 0; line < 4; ++line)
+      if (const std::string* row = lt.menu_text(0x801F46F0u + static_cast<u32>(entry * 4 + line) * 0x1Au, lang)) rows.push_back(*row);
+    paragraph_box({join_rows(rows)}, 260, element_layout(true));
+    return;
   }
   const bool scope = entry == 5 || entry == 6;
   // The JP disc's box (its frame 27 pixels further right) holds the text and the choice cursors 28 pixels further right, the text

@@ -58,6 +58,9 @@ void test_table() {
   for (const features::Feature& feature : features::table()) {
     if (!feature.settings.empty() && feature.id != features::kRandomizer) CHECK(*feature.section && std::string(feature.settings[0].key) == "Enabled");
     CHECK(feature.player == !feature.settings.empty());
+    // A set of switches spans exactly its bits.
+    for (const features::Setting& setting : feature.settings)
+      CHECK(setting.bits.empty() || (setting.min == 0 && setting.max == (1 << setting.bits.size()) - 1));
   }
   // The tiers: party swap is the player's, the mod UI a mod's (named in Requires by its section).
   CHECK(features::find(features::table(), "PartySwap")->player && !features::find(features::table(), "ModUi")->player);
@@ -87,10 +90,32 @@ void test_resolve() {
   const features::Resolved player = features::resolve(mods, overrides, table);
   CHECK(!player.enabled(7) && player.value(7, "Reserve", table) == 4 && player.sources.at(7)[0] == "opencross.ini");
   CHECK(has_issue(player, "opencross.ini", "Gone.Enabled"));
+  // A value may be written in hex (0x), as colours are.
+  const std::vector<std::pair<std::string, std::string>> hex_override = {{"Swap.Reserve", "0x7"}};
+  const features::Resolved hex = features::resolve(mods, hex_override, table);
+  CHECK(hex.value(7, "Reserve", table) == 7 && hex.issues.size() == 3);
   const std::array<features::ModInput, 1> wild_mod = {{{"Wild", &wild}}};
   const features::Resolved clamped = features::resolve(wild_mod, {}, table);
   CHECK(clamped.value(7, "Reserve", table) == 9 && !clamped.enabled(7));
   CHECK(has_issue(clamped, "Wild", "outside 1..9") && has_issue(clamped, "Wild", "not a number"));
+}
+
+void test_party_swap_settings() {
+  // Off by default: no Swap command and no Tele-Porter anywhere, whatever the other settings say.
+  const features::Resolved none = features::resolve({}, {});
+  CHECK(!features::party_swap_command(none, true) && !features::tele_porter_anywhere(none));
+  const std::vector<std::pair<std::string, std::string>> others_on = {{"PartySwap.NeedsTelePorter", "0"}, {"PartySwap.TelePorterAnywhere", "1"}};
+  const features::Resolved off = features::resolve({}, others_on);
+  CHECK(!features::party_swap_command(off, true) && !features::tele_porter_anywhere(off));
+  // On with its defaults: Swap only once the Tele-Porter is owned; the Tele-Porter anywhere.
+  const std::vector<std::pair<std::string, std::string>> enabled = {{"PartySwap.Enabled", "1"}};
+  const features::Resolved on = features::resolve({}, enabled);
+  CHECK(!features::party_swap_command(on, false) && features::party_swap_command(on, true) && features::tele_porter_anywhere(on));
+  // A mod turns both off: Swap from the start, the Tele-Porter where the room allows it.
+  const features::Manifest mod = features::parse_manifest("[PartySwap]\nEnabled=1\nNeedsTelePorter=0\nTelePorterAnywhere=0\n");
+  const std::array<features::ModInput, 1> mods = {{{"Swap", &mod}}};
+  const features::Resolved plain = features::resolve(mods, {});
+  CHECK(features::party_swap_command(plain, false) && !features::tele_porter_anywhere(plain));
 }
 
 void test_rooms() {
@@ -153,6 +178,7 @@ int main() {
   test_parse();
   test_table();
   test_resolve();
+  test_party_swap_settings();
   test_rooms();
   test_elements();
   test_variables();

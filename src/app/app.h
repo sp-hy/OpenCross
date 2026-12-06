@@ -164,6 +164,9 @@ class App {
   void init_flow();
   void init_saves();
   void init_menus();
+  // The Detail panel tweaks settings (feature kDetailedDescriptions) for the menu, the shops and the battle element window; off when
+  // played from the discs (their bitmap fonts and panel layouts keep the game's rows).
+  ui::DescriptionOptions description_options() const;
   void init_field();
   void init_battle();
   // [Debug] Battle: (re)start the standalone battle with [Debug] BattleParty / BattleField (boot and a controlled run's restart).
@@ -785,6 +788,8 @@ class App {
   // results_shown: the standalone [Debug] Battle opens the screen once; battle_scene: scene of the running field encounter.
   bool results_shown = false;
   int battle_scene = -1;
+  // The running field battle is a story fight: started by C9 BATTLE_200 (BattleRequest::story), not by A3 BATTLE.
+  bool battle_story = false;
   // [Debug] SkipBattles: the battles this controlled run skipped so far (the next takes that index of the list); a restart clears it.
   size_t skipped_battles = 0;
   // The randomizer's tuning of the running field encounter (a retry starts the same scene with it).

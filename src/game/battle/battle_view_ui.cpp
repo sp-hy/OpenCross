@@ -17,6 +17,7 @@
 #include <cstdlib>
 #include <cmath>
 #include <format>
+#include <limits>
 
 #include "core/element_icon.h"
 #include "core/log.h"
@@ -34,6 +35,9 @@ using namespace bv;
 namespace {
 // Canvas y per PS1 framebuffer row (the replay shows the rows in the battle picture's 224-row frame).
 constexpr float kRowScale = kCanvasH / 216.0f;
+// The party panels' PS1 x by how many members are present (their slots left to right), and their row.
+constexpr float kPanelX[3][3] = {{172, 0, 0}, {140, 205, 0}, {108, 172, 236}};
+constexpr float kPanelY = 164;
 
 // Plate colour set of an element colour byte: 0..5 one colour, 6 every colour (0xFC, the rainbow set), -1 none.
 int plate_colour_of(u8 colour_bit) {
@@ -165,6 +169,35 @@ std::string elem_label(const std::string& name, const data::ElemRec& elem, int r
 }  // namespace
 
 // ------------------------------------------------------------------------------------------------------- battle text
+BattleView::BtextFont BattleView::btext_font(int flags) const {
+  namespace ft = ui::font;
+  const int style = flags & 0xFF;
+  const int lang = std::clamp(static_cast<int>(lang_), 0, 5);
+  const bool jp = (flags & 0x10000) ? true : (flags & 0x20000) ? false : lang == 5;
+  int slot = jp ? ft::kBattleJp : ft::kBattle;
+  switch (style) {
+    case 1: case 8: case 9: case 0x81: case 0x83: case 0x84: slot = jp ? ft::kKb : ft::kBn; break;
+    case 0xA: slot = ft::kCh; break;
+    case 0xB: slot = ft::kKb; break;
+    default: break;
+  }
+  float mul = 1.0f;
+  switch (style) {
+    case 1: mul = jp ? 1.0f : 0.70f; break;
+    case 3: case 9: case 0xB: case 0x86: mul = 0.65f; break;
+    case 5: case 8: case 0x82: mul = 0.85f; break;
+    default: break;
+  }
+  return {slot, mul, jp};
+}
+
+float BattleView::btext_width(int flags, const std::u32string& text) {
+  namespace ft = ui::font;
+  const BtextFont font = btext_font(flags);
+  fonts_.prepare(font.slot, text);
+  return fonts_.measure(font.slot, text, ft::slot(font.slot).scale * font.mul) / kPs1Px;
+}
+
 // One battle text entry at PS1 draw coordinates (x, y). `flags` = style | 0x10000 (JP font) | 0x20000 (non-JP font); without either bit the
 // language decides. The style picks the font slot and the size multiplier; the canvas position is x * kPs1Px + the slot's x offset and
 // y * kRowScale + the slot's y offset, both offsets scaled; then the style's own rule applies: a line loop (styles 1, 3, 0x83, 0xB8), a
@@ -192,22 +225,10 @@ void BattleView::btext(int flags, const std::u32string& text, float x, float y, 
     }
     return;
   }
-  const int lang = std::clamp(static_cast<int>(lang_), 0, 5);
-  const bool jp = (flags & 0x10000) ? true : (flags & 0x20000) ? false : lang == 5;
-  int slot = jp ? ft::kBattleJp : ft::kBattle;
-  switch (style) {
-    case 1: case 8: case 9: case 0x81: case 0x83: case 0x84: slot = jp ? ft::kKb : ft::kBn; break;
-    case 0xA: slot = ft::kCh; break;
-    case 0xB: slot = ft::kKb; break;
-    default: break;
-  }
-  float mul = 1.0f;
-  switch (style) {
-    case 1: mul = jp ? 1.0f : 0.70f; break;
-    case 3: case 9: case 0xB: case 0x86: mul = 0.65f; break;
-    case 5: case 8: case 0x82: mul = 0.85f; break;
-    default: break;
-  }
+  const BtextFont font = btext_font(flags);
+  const bool jp = font.jp;
+  int slot = font.slot;
+  float mul = font.mul;
   float first_entry_dy = 0;
   if (style == 0xB8) {
     if (x == 0x40 && y == 0x38) {
@@ -492,8 +513,7 @@ void BattleView::build_party_panels() {
   int count = 0;
   for (int i = 0; i < battle::kPcSlots; ++i) count += bunit(i).present ? 1 : 0;
   if (count == 0) return;
-  static const float kPanelX[3][3] = {{172, 0, 0}, {140, 205, 0}, {108, 172, 236}};
-  const float py = 164;
+  const float py = kPanelY;
   constexpr u32 kLvGreen = 0x408040;
   const int lang = std::clamp(static_cast<int>(lang_), 0, 5);
   const bool jp = lang == 5;
@@ -519,6 +539,7 @@ void BattleView::build_party_panels() {
     for (size_t k = 0; k < cur_digits.size() && k < 3; ++k)
       btext(4, cur_digits.substr(k, 1), px + 4 + 8.0f * static_cast<float>(3 - cur_digits.size() + k), py + 26, hp_col);
     btext(4, U"/", px + 28, py + 26, 0x8A8A8A);
+    build_panel_labels(i, px, py);
     for (size_t k = 0; k < max_digits.size() && k < 3; ++k) btext(4, max_digits.substr(k, 1), px + 36 + 8.0f * static_cast<float>(k), py + 26, 0x8A8A8A);
 
     const bool out = unit.stamina < 0;
@@ -566,6 +587,778 @@ void BattleView::build_party_panels() {
 void BattleView::build_status_plates(int unit_index, bool right) {
   if (unit_index < 0 || unit_index >= battle::kUnits) return;
   build_status_plate_column(bunit(unit_index).lo, right);
+}
+
+// ------------------------------------------------------------------------------------------------------- floating text
+namespace {
+
+// A glyph's ink box in its own texels: of its outline ring (G, which holds the fill) or of its fill alone (R); invalid for no glyph or no
+// ink.
+struct InkBox {
+  float x0 = 1e9f, x1 = -1e9f, y0 = 1e9f, y1 = -1e9f;
+  bool valid() const { return x1 > x0 && y1 > y0; }
+};
+
+InkBox ink_box(const import::SpriteFont& font, const import::SfGlyph* glyph, bool fill_only = false) {
+  InkBox box;
+  if (!glyph) return box;
+  for (int y = 0; y < glyph->height(); ++y)
+    for (int x = 0; x < glyph->width(); ++x) {
+      u8 texel[4];
+      if (!font.texel(static_cast<u32>(glyph->left + x), static_cast<u32>(glyph->top + y), texel) || texel[fill_only ? 0 : 1] * texel[3] < 16 * 255)
+        continue;
+      box.x0 = std::min(box.x0, static_cast<float>(x));
+      box.x1 = std::max(box.x1, static_cast<float>(x + 1));
+      box.y0 = std::min(box.y0, static_cast<float>(y));
+      box.y1 = std::max(box.y1, static_cast<float>(y + 1));
+    }
+  return box;
+}
+
+}  // namespace
+
+void BattleView::init_label_art(const vfs::Vfs& vfs, int miss_top, int miss_bottom, int miss_width) {
+  namespace ft = ui::font;
+  label_scale_ = 0;
+  const bool jp = lang_ == import::Lang::Jp;
+  label_font_ = ft::load(vfs, ft::member(jp ? ft::kKb : ft::kBn, false));
+  label_spare_ = jp ? nullptr : ft::load(vfs, ft::member(ft::kKb, false));
+  if (!label_font_) return;
+  // The triangles' size: the face's lowercase x over the triangle's height (fills: both get the face's ring width around them). The ring
+  // width: how far the x's ring reaches past its fill, the mean of the four sides.
+  const InkBox x_ring = ink_box(*label_font_, label_font_->find(U'x')), x_fill = ink_box(*label_font_, label_font_->find(U'x'), true);
+  float ring_width = 0;
+  if (x_ring.valid() && x_fill.valid()) ring_width = 0.25f * ((x_fill.x0 - x_ring.x0) + (x_ring.x1 - x_fill.x1) + (x_fill.y0 - x_ring.y0) + (x_ring.y1 - x_fill.y1));
+  if (const import::SpriteFont* mark_font = jp ? label_font_.get() : label_spare_.get()) {
+    const InkBox mark_fill = ink_box(*mark_font, mark_font->find(U'▲'), true);
+    if (x_fill.valid() && mark_fill.valid()) label_mark_scale_ = (x_fill.y1 - x_fill.y0) / (mark_fill.y1 - mark_fill.y0);
+  }
+  // The face's "miss!": the ink box of its outline ring (G, fill included) from the pen and the line top, in font texels.
+  float left = 1e9f, right = -1e9f, top = 1e9f, bottom = -1e9f, pen = 0;
+  for (const char32_t ch : std::u32string_view(U"miss!")) {
+    const import::SfGlyph* glyph = label_font_->find(ch);
+    if (!glyph) return;
+    pen += glyph->x_offset;
+    for (int y = 0; y < glyph->height(); ++y)
+      for (int x = 0; x < glyph->width(); ++x) {
+        u8 texel[4];
+        if (!label_font_->texel(static_cast<u32>(glyph->left + x), static_cast<u32>(glyph->top + y), texel) || texel[1] * texel[3] < 16 * 255) continue;
+        left = std::min(left, pen + static_cast<float>(x));
+        right = std::max(right, pen + static_cast<float>(x + 1));
+        top = std::min(top, glyph->y_offset + static_cast<float>(y));
+        bottom = std::max(bottom, glyph->y_offset + static_cast<float>(y + 1));
+      }
+    pen += static_cast<float>(glyph->width()) + glyph->x_advance;
+  }
+  if (right <= left) return;
+  label_scale_ = static_cast<float>(miss_width) / (right - left);
+  label_top_ = static_cast<float>(kLabelMargin + miss_top) - top * label_scale_;
+  label_mark_mid_ = 0.5f * (top + bottom);
+  label_ring_ = ring_width * label_scale_;
+  log::debug("battle: label scale {:.4f} (sheet miss! {} x {} texels, face {:.0f} x {:.0f})", label_scale_, miss_width, miss_bottom - miss_top + 1,
+             right - left, bottom - top);
+  if (!label_atlas_.set) {
+    const std::vector<u8> clear(static_cast<size_t>(kLabelAtlasW) * kLabelSlotH * kLabelSlots * 4, 0);
+    if (label_atlas_.tex.create(*ctx_, kLabelAtlasW, kLabelSlotH * kLabelSlots, render::TextureFormat::Rgba8, clear.data())) {
+      label_atlas_.set = render::TexRef(label_atlas_.tex, linear_);
+      label_atlas_.w = static_cast<float>(kLabelAtlasW);
+      label_atlas_.h = static_cast<float>(kLabelSlotH * kLabelSlots);
+    }
+  }
+}
+
+int BattleView::bake_label(const std::u32string& text, u32 colour, float& width) {
+  if (!label_font_ || !label_atlas_.set || label_scale_ <= 0) return -1;
+  int slot = 0;
+  while (slot < kLabelSlots && label_used_[static_cast<size_t>(slot)]) ++slot;
+  if (slot == kLabelSlots) return -1;
+  struct Placed {
+    const import::SpriteFont* font;
+    const import::SfGlyph* glyph;
+    // The glyph box's left and top in the line (font texels); glyph texels -> font texels.
+    float x, y;
+    float size;
+    u32 colour;
+  };
+  std::vector<Placed> placed;
+  float pen = 0, left = 1e9f, right = -1e9f;
+  u32 current = colour;
+  for (const char32_t ch : text) {
+    if (bfloat::is_mark(ch)) {
+      current = ch >= bfloat::kColourMark ? bfloat::kColourRgb[static_cast<size_t>(ch - bfloat::kColourMark)]
+                                          : tone_colour(static_cast<int>(ch - bfloat::kToneMark));
+      continue;
+    }
+    const import::SpriteFont* font = label_font_.get();
+    const import::SfGlyph* glyph = font->find(static_cast<u32>(ch));
+    if (!glyph && label_spare_ && (glyph = label_spare_->find(static_cast<u32>(ch)))) font = label_spare_.get();
+    if (!glyph) glyph = font->find_or_default(static_cast<u32>(ch));
+    if (!glyph) continue;
+    const bool triangle = bfloat::is_triangle(ch);
+    const float size = triangle ? label_mark_scale_ : 1.0f;
+    pen += glyph->x_offset * size;
+    if (glyph->width() > 0 && glyph->height() > 0) {
+      float top = glyph->y_offset;
+      if (triangle)
+        if (const InkBox ink = ink_box(*font, glyph); ink.valid()) top = label_mark_mid_ - 0.5f * (ink.y0 + ink.y1) * size;
+      placed.push_back({font, glyph, pen, top, size, current});
+      left = std::min(left, pen);
+      right = std::max(right, pen + static_cast<float>(glyph->width()) * size);
+    }
+    pen += (static_cast<float>(glyph->width()) + glyph->x_advance) * size;
+  }
+  if (placed.empty()) return -1;
+  const float scale = label_scale_;
+  constexpr int kPad = 4, kSub = 3;
+  const int w = std::min(kLabelAtlasW, static_cast<int>(std::ceil((right - left) * scale)) + 2 * kPad);
+  // Per atlas texel: the fill (R) and outline ring (G) coverage, the mean of kSub x kSub samples, and the fill's colour; overlapping
+  // glyphs keep the larger.
+  std::vector<float> fill(static_cast<size_t>(w) * kLabelSlotH), ring(fill.size()), mark_fill(fill.size());
+  std::vector<u32> fill_colour(fill.size(), colour);
+  for (const Placed& item : placed) {
+    const import::SfGlyph& glyph = *item.glyph;
+    const import::SpriteFont& font = *item.font;
+    const int x0 = std::max(0, static_cast<int>(std::floor((item.x - left) * scale)) + kPad - 1);
+    const int x1 = std::min(w, static_cast<int>(std::ceil((item.x + static_cast<float>(glyph.width()) * item.size - left) * scale)) + kPad + 1);
+    const int y0 = std::max(0, static_cast<int>(std::floor(label_top_ + item.y * scale)) - 1);
+    const int y1 = std::min(kLabelSlotH, static_cast<int>(std::ceil(label_top_ + (item.y + static_cast<float>(glyph.height()) * item.size) * scale)) + 1);
+    for (int oy = y0; oy < y1; ++oy)
+      for (int ox = x0; ox < x1; ++ox) {
+        float fill_sum = 0, ring_sum = 0;
+        for (int sy = 0; sy < kSub; ++sy)
+          for (int sx = 0; sx < kSub; ++sx) {
+            const float fx = ((static_cast<float>(ox - kPad) + (static_cast<float>(sx) + 0.5f) / kSub) / scale + left - item.x) / item.size;
+            const float fy = ((static_cast<float>(oy) + (static_cast<float>(sy) + 0.5f) / kSub - label_top_) / scale - item.y) / item.size;
+            if (fx < 0 || fy < 0 || fx >= static_cast<float>(glyph.width()) || fy >= static_cast<float>(glyph.height())) continue;
+            u8 texel[4];
+            if (!font.texel(static_cast<u32>(glyph.left + static_cast<int>(fx)), static_cast<u32>(glyph.top + static_cast<int>(fy)), texel)) continue;
+            fill_sum += static_cast<float>(texel[0] * texel[3]) / (255.0f * 255.0f);
+            ring_sum += static_cast<float>(texel[1] * texel[3]) / (255.0f * 255.0f);
+          }
+        const size_t index = static_cast<size_t>(oy) * static_cast<size_t>(w) + static_cast<size_t>(ox);
+        if (fill_sum / (kSub * kSub) > fill[index]) {
+          fill[index] = fill_sum / (kSub * kSub);
+          fill_colour[index] = item.colour;
+        }
+        if (item.size != 1.0f) mark_fill[index] = std::max(mark_fill[index], fill_sum / (kSub * kSub));
+        else ring[index] = std::max(ring[index], ring_sum / (kSub * kSub));
+      }
+  }
+  // A resized glyph (a triangle) would shrink its ring with it: its ring is its fill grown by the face's own ring width instead, so it
+  // matches the letters' (and the numbers') outline.
+  if (std::any_of(mark_fill.begin(), mark_fill.end(), [](float v) { return v > 0; })) {
+    const float radius = label_ring_;
+    const int reach = static_cast<int>(std::ceil(radius)) + 1;
+    for (int oy = 0; oy < kLabelSlotH; ++oy)
+      for (int ox = 0; ox < w; ++ox) {
+        float best = 0;
+        for (int dy = -reach; dy <= reach; ++dy)
+          for (int dx = -reach; dx <= reach; ++dx) {
+            const int nx = ox + dx, ny = oy + dy;
+            if (nx < 0 || ny < 0 || nx >= w || ny >= kLabelSlotH) continue;
+            const float edge = std::clamp(radius + 0.5f - std::sqrt(static_cast<float>(dx * dx + dy * dy)), 0.0f, 1.0f);
+            best = std::max(best, edge * mark_fill[static_cast<size_t>(ny) * static_cast<size_t>(w) + static_cast<size_t>(nx)]);
+          }
+        float& out = ring[static_cast<size_t>(oy) * static_cast<size_t>(w) + static_cast<size_t>(ox)];
+        out = std::max(out, best);
+      }
+  }
+  // The sheet's ring is about kGrowX texels wider than the face's at this scale beside a stroke and kGrowY above and below it: the ring
+  // grows outward (an ellipse of those radii), behind the fill, so the letters keep their weight.
+  constexpr int kGrowX = 2, kGrowY = 1;
+  std::vector<float> grown(ring.size());
+  for (int oy = 0; oy < kLabelSlotH; ++oy)
+    for (int ox = 0; ox < w; ++ox) {
+      float best = 0;
+      for (int dy = -kGrowY; dy <= kGrowY; ++dy)
+        for (int dx = -kGrowX; dx <= kGrowX; ++dx) {
+          const int nx = ox + dx, ny = oy + dy;
+          if (dx * dx * kGrowY * kGrowY + dy * dy * kGrowX * kGrowX > kGrowX * kGrowX * kGrowY * kGrowY || nx < 0 || ny < 0 || nx >= w ||
+              ny >= kLabelSlotH)
+            continue;
+          best = std::max(best, ring[static_cast<size_t>(ny) * static_cast<size_t>(w) + static_cast<size_t>(nx)]);
+        }
+      grown[static_cast<size_t>(oy) * static_cast<size_t>(w) + static_cast<size_t>(ox)] = best;
+    }
+  // The fill in its colour inside the sheet's near-black (16) ring, straight alpha.
+  std::vector<u8> rgba(fill.size() * 4);
+  for (size_t i = 0; i < fill.size(); ++i) {
+    const float alpha = std::clamp(grown[i], 0.0f, 1.0f);
+    const float share = alpha > 0 ? std::clamp(fill[i] / alpha, 0.0f, 1.0f) : 0.0f;
+    for (int channel = 0; channel < 3; ++channel) {
+      const float level = static_cast<float>((fill_colour[i] >> (8 * channel)) & 0xFF);
+      rgba[i * 4 + static_cast<size_t>(channel)] = static_cast<u8>(16.0f + (level - 16.0f) * share);
+    }
+    rgba[i * 4 + 3] = static_cast<u8>(255.0f * alpha);
+  }
+  if (!label_atlas_.tex.update_region(*ctx_, rgba.data(), 0, static_cast<u32>(slot * kLabelSlotH), static_cast<u32>(w), kLabelSlotH)) return -1;
+  label_used_[static_cast<size_t>(slot)] = true;
+  width = static_cast<float>(w) / 4.0f;
+  return slot;
+}
+
+int BattleView::flat_label_slot(const std::u32string& text) const {
+  namespace ft = ui::font;
+  if (lang_ == import::Lang::Jp) return ft::kKb;
+  if (label_font_ && label_spare_)
+    for (const char32_t ch : text)
+      if (!bfloat::is_mark(ch) && !label_font_->find(static_cast<u32>(ch)) && label_spare_->find(static_cast<u32>(ch))) return ft::kKb;
+  return ft::kBn;
+}
+
+u32 BattleView::tone_colour(int tone) const { return float_tone_[static_cast<size_t>(std::clamp(tone, 0, bfloat::kToneCount - 1))]; }
+
+void BattleView::float_mark(const Pop& host, const std::u32string& text, u32 colour) {
+  float width = 0;
+  const int slot = bake_label(text, colour, width);
+  if (slot < 0) return;
+  Pop mark;
+  mark.kind = 4;
+  mark.code = host.code;
+  mark.ax = host.ax;
+  mark.ay = host.ay;
+  mark.slot = slot;
+  mark.width = width;
+  mark.tint = 0xFFFFFFu;
+  mark.size = host.size;
+  mark.delay = host.delay;
+  if (host.kind == 3 || host.kind == 4) {
+    // Before the miss glyph (x -1), 2 px clear.
+    mark.dx = -3.0f - 0.5f * width - 20.5f;
+  } else {
+    // One more digit in front of the number: spawned where a digit left of its leftmost would be (digit k of n at 192 n - 384 (n - 1 - k)
+    // world units, so k = -1 at -192 n), centred in that digit's cell, a wider mark moved left so it stays clear of the first digit; it
+    // flies one digit step before the leftmost. A label stands on the miss glyph's rows; a digit's frame is that many rows lower.
+    const int digits = static_cast<int>(std::to_string(std::max(0, host.value)).size());
+    mark.x0 = -192.0f * static_cast<float>(digits) * host.size;
+    const bnum::Glyph& cell = bnum::numf_glyph(1);
+    mark.dx = static_cast<float>(cell.x) + 0.5f * static_cast<float>(cell.w) - 20.5f - std::max(0.0f, 0.5f * (width - static_cast<float>(cell.w)));
+    mark.dy = static_cast<float>(cell.y - bnum::numf_glyph(11).y);
+  }
+  mark.end = bnum::digit_ticks(bnum::flight_for_code(mark.code), mark.delay);
+  mark.unit = host.unit;
+  mark.row = host.row;
+  mark.hud = host.hud;
+  mark.tick = host.tick;
+  pops_.push_back(mark);
+}
+
+void BattleView::float_status_miss(int unit, const std::u32string& text, bool panel) {
+  const u32 faded = tone_colour(bfloat::kMuted);
+  if (panel) {
+    panel_line_miss(unit, text, faded);
+    return;
+  }
+  // The hit's own miss pop (spawned this tick, not yet a steal's or another status's), else one of its own.
+  Pop* miss = nullptr;
+  for (Pop& pop : pops_)
+    if (pop.kind == 3 && !pop.hud && pop.unit == unit && pop.age == 0 && pop.tint == 0xFFFFFFu) miss = &pop;
+  if (!miss) {
+    spawn_pop(unit, 0, 3, 2, true);
+    miss = &pops_.back();
+  }
+  miss->tint = faded;
+  float_mark(*miss, text, faded);
+}
+
+namespace {
+
+// HUD rows (216 down the canvas) -> the numbers' buffer rows (Letterbox::field: kFieldCrop .. kLayerH - kFieldCrop over kFieldRows).
+float hud_to_buffer_row(float row) {
+  return (row * kRowScale / (kCanvasH / render::kLayerH) - render::kFieldCrop) * render::kFieldRows / (render::kLayerH - 2.0f * render::kFieldCrop);
+}
+
+// A panel line's rows: labels stack upward from 1 px above the panel's top edge, kPanelRow apart (the sheet's 15 rows and a gap); status
+// ticks from the panel's name row. Digit cells are 12 PS1 px, as a number over a unit spaces them.
+constexpr float kPanelRow = 14.0f, kDigitCell = 12.0f;
+
+}  // namespace
+
+bool BattleView::panel_origin(int unit, float& px, float& py) const {
+  if (ps1_hud_ || unit < 0 || unit >= battle::kPcSlots || !bunit(unit).present) return false;
+  // build_party_panels' slots: the present members left to right.
+  int count = 0, placed = 0;
+  for (int i = 0; i < battle::kPcSlots; ++i)
+    if (bunit(i).present) {
+      if (i < unit) ++placed;
+      ++count;
+    }
+  px = kPanelX[std::min(count, 3) - 1][std::min(placed, 2)];
+  py = kPanelY;
+  return true;
+}
+
+int BattleView::panel_row(int unit, bool tick) const {
+  for (int row = 0;; ++row)
+    if (std::none_of(pops_.begin(), pops_.end(), [&](const Pop& pop) { return pop.hud && pop.unit == unit && pop.tick == tick && pop.row == row; }))
+      return row;
+}
+
+bool BattleView::panel_line_label(int unit, const std::u32string& text, u32 colour) {
+  float px = 0, py = 0;
+  if (!panel_origin(unit, px, py)) return false;
+  float width = 0;
+  const int slot = bake_label(text, colour, width);
+  if (slot < 0) return false;
+  Pop pop;
+  pop.kind = 4;
+  pop.unit = unit;
+  pop.hud = true;
+  pop.row = panel_row(unit, false);
+  pop.slot = slot;
+  pop.width = width;
+  // Centred on the panel (64 px from px; the picture's centre is 20.5 px right of its anchor); its ink rows (the miss glyph's, from its y) end 1 px above the panel.
+  const float ink_top = py - 16.0f - kPanelRow * static_cast<float>(pop.row);
+  pop.ax = static_cast<int>(std::lround(px + 32.0f - 20.5f));
+  pop.ay = static_cast<int>(std::lround(hud_to_buffer_row(ink_top))) - bnum::numf_glyph(11).y;
+  pop.end = bnum::digit_ticks(bnum::flight_for_code(0), 0);
+  pops_.push_back(pop);
+  return true;
+}
+
+bool BattleView::panel_line_tick(int unit, int number) {
+  float px = 0, py = 0;
+  if (!panel_origin(unit, px, py) || number == 0) return false;
+  // HP lost: a PC's damage number; gained: a heal (its own flight and colour).
+  Pop pop;
+  pop.value = std::min(std::abs(number), 9999);
+  pop.kind = number < 0 ? 1 : 2;
+  pop.code = number < 0 ? 0 : 3;
+  pop.unit = unit;
+  pop.hud = true;
+  pop.tick = true;
+  pop.row = panel_row(unit, true);
+  // The leftmost digit (k = 0 of n: 12 - 6 n px from the anchor, its frame at x - 1) at px + 40, the digits' top on the name row.
+  const int digits = static_cast<int>(std::to_string(pop.value).size());
+  const float top = py + 4.0f - kPanelRow * static_cast<float>(pop.row);
+  pop.ax = static_cast<int>(std::lround(px + 40.0f - (12.0f - 6.0f * static_cast<float>(digits)) - static_cast<float>(bnum::numf_glyph(1).x)));
+  pop.ay = static_cast<int>(std::lround(hud_to_buffer_row(top))) - bnum::numf_glyph(1).y;
+  pop.end = bnum::digit_ticks(bnum::flight_for_code(pop.code), 4 * digits);
+  pops_.push_back(pop);
+  return true;
+}
+
+bool BattleView::panel_line_damage(int unit, const std::u32string& mark, u32 colour, int damage) {
+  float px = 0, py = 0;
+  if (!panel_origin(unit, px, py) || damage <= 0) return false;
+  Pop pop;
+  pop.value = std::min(damage, 9999);
+  pop.kind = 1;
+  pop.unit = unit;
+  pop.hud = true;
+  pop.row = panel_row(unit, false);
+  // The mark in the digit cell at px + 4, the number from the next cell; the line on the labels' rows (the digits' frame 3 rows lower, as
+  // over a unit).
+  const int digits = static_cast<int>(std::to_string(pop.value).size());
+  const float ink_top = py - 16.0f - kPanelRow * static_cast<float>(pop.row);
+  pop.ax = static_cast<int>(std::lround(px + 4.0f + kDigitCell - (12.0f - 6.0f * static_cast<float>(digits)) - static_cast<float>(bnum::numf_glyph(1).x)));
+  pop.ay = static_cast<int>(std::lround(hud_to_buffer_row(ink_top))) - bnum::numf_glyph(11).y;
+  pop.end = bnum::digit_ticks(bnum::flight_for_code(0), 4 * digits);
+  pops_.push_back(pop);
+  float_mark(pops_.back(), mark, colour);
+  return true;
+}
+
+bool BattleView::panel_line_miss(int unit, const std::u32string& mark, u32 colour) {
+  float px = 0, py = 0;
+  if (!panel_origin(unit, px, py)) return false;
+  Pop pop;
+  pop.kind = 3;
+  pop.code = 2;
+  pop.unit = unit;
+  pop.hud = true;
+  pop.row = panel_row(unit, false);
+  pop.tint = colour;
+  // The two rows free.
+  const auto used = [&](int row) {
+    return std::any_of(pops_.begin(), pops_.end(), [&](const Pop& other) { return other.hud && other.unit == unit && !other.tick && other.row == row; });
+  };
+  while (used(pop.row) || used(pop.row + 1)) ++pop.row;
+  // Two lines, each centred on the panel (64 px from px; a picture's centre is 20.5 px right of its anchor, the miss glyph's): the
+  // miss glyph, and the mark (the status's name) on the row above it. One line would be wider than the panel.
+  const auto ink_row = [&](int row) {
+    return static_cast<int>(std::lround(hud_to_buffer_row(py - 16.0f - kPanelRow * static_cast<float>(row)))) - bnum::numf_glyph(11).y;
+  };
+  pop.ax = static_cast<int>(std::lround(px + 32.0f - 20.5f));
+  pop.ay = ink_row(pop.row);
+  pop.end = bnum::digit_ticks(bnum::flight_for_code(2), 0);
+  pops_.push_back(pop);
+  const size_t miss = pops_.size() - 1;
+  float_mark(pops_.back(), mark, colour);
+  if (pops_.size() > miss + 1) {
+    Pop& name = pops_.back();
+    name.dx = 0;
+    name.row = pops_[miss].row + 1;
+    name.ay = ink_row(name.row);
+  }
+  return true;
+}
+
+bool BattleView::unit_in_view(int unit) {
+  std::array<float, 3> world{};
+  float yaw = 0;
+  if (!unit_ref_point(unit, 0xB, world, yaw)) return true;
+  const float to_eye[3] = {world[0] - cam_.eye[0], world[1] - cam_.eye[1], world[2] - cam_.eye[2]};
+  auto dot3 = [&](const std::array<float, 3>& axis) { return axis[0] * to_eye[0] + axis[1] * to_eye[1] + axis[2] * to_eye[2]; };
+  const float depth = dot3(cam_.fwd);
+  if (depth <= 0) return false;
+  const float x = dot3(cam_.right) * cam_.h / depth, y = dot3(cam_.down) * cam_.h / depth;
+  return std::abs(x) <= 130.0f && y >= -90.0f && y <= 40.0f;
+}
+
+void BattleView::float_pending_tick() {
+  for (PendingLabel& pending : float_pending_) ++pending.waited;
+  std::vector<PendingLabel> ready;
+  std::erase_if(float_pending_, [&](PendingLabel& pending) {
+    if (pending.waited < kFloatWaitTicks && !unit_in_view(pending.unit)) return false;
+    ready.push_back(std::move(pending));
+    return true;
+  });
+  for (PendingLabel& pending : ready) float_label(pending.unit, pending.kind, pending.tone, std::move(pending.text));
+}
+
+std::u32string BattleView::status_label(int set, int bit) {
+  // The stats as the Status screen names them (cmnmes).
+  if (set == 1 && bit >= 6 && bit <= 11) {
+    static constexpr const char* kStatJp[6] = {"攻撃力", "命中率", "防御力", "回避率", "魔法攻撃", "魔法防御"};
+    static constexpr const char32_t* kStat[6] = {U"ATK.", U"HIT%", U"DEF.", U"EVD%", U"MAG.", U"M. DEF."};
+    return xlat(kStatJp[bit - 6], kStat[bit - 6]);
+  }
+  if (set != 0 || bit < 0 || bit > 31) return {};
+  for (const bstat::Plate& plate : bstat::kPlates)
+    if (plate.bit == 1u << bit) return xlat(plate.jp, plate.en);
+  // Frozen (lo 0x20000000, st::kDefeated here) has no plate: the word its message (btmes row 6) colours.
+  if ((1u << bit) == battle::st::kDefeated) {
+    if (lang_ == import::Lang::Es) return bfloat::kWordFrozenEs;
+    if (const std::string* row = lang_tables_.battle_message(6, lang_)) {
+      const size_t open = row->find("{color(6)}"), close = row->find("{color(0)}");
+      if (open != std::string::npos && close != std::string::npos && close > open + 10) return import::utf8_to_u32(row->substr(open + 10, close - open - 10));
+    }
+  }
+  return {};
+}
+
+std::u32string BattleView::guard_label(int set, int bit) {
+  if (set != 1) return {};
+  const size_t lang = static_cast<size_t>(std::clamp(static_cast<int>(lang_), 0, 5));
+  if ((1u << bit) == battle::st::kHiWeaponImmune) return bfloat::kWordPhysical[lang];
+  if ((1u << bit) == battle::st::kHiImmune) return bfloat::kWordMagic[lang];
+  return {};
+}
+
+std::u32string BattleView::resist_label(int set, int bit) {
+  if (std::u32string name = status_label(set, bit); !name.empty()) return name;
+  if (set != 0 || bit < 0) return {};
+  const size_t lang = static_cast<size_t>(std::clamp(static_cast<int>(lang_), 0, 5));
+  if ((1u << bit) == battle::st::kKO) return bfloat::kWordKo[lang];
+  return {};
+}
+
+std::u32string BattleView::seal_label(int set, int bit) {
+  // Lo bits 11 + 4 c, c in the menu text's colour order (green, white, black, red, yellow, blue).
+  if (set != 0 || bit < 11 || bit > 31 || (bit - 11) % 4 != 0) return {};
+  const int colour = (bit - 11) / 4;
+  const int element = bfloat::kSealElement[static_cast<size_t>(colour)];
+  if (static_cast<size_t>(element) >= tables_->elements.size()) return {};
+  std::u32string name = import::utf8_to_u32(element_name(element));
+  if (!name.empty() && name[0] >= 0x3B1 && name[0] <= 0x3B4) name.erase(0, 1);
+  if (name.empty()) return {};
+  return std::u32string(1, static_cast<char32_t>(bfloat::kColourMark + colour)) + name;
+}
+
+void BattleView::float_label(int unit, int kind, int tone, std::u32string text, int number, bool over, int damage) {
+  if (unit < 0 || unit >= battle::kUnits) return;
+  const int place = float_text_[static_cast<size_t>(kind)];
+  if (place == bfloat::kOff) return;
+  if (float_defer_ && over && number == 0 && !unit_in_view(unit)) {
+    float_pending_.push_back({unit, kind, tone, std::move(text), 0});
+    return;
+  }
+  log::debug("battle: label unit {} kind {} number {} at tick {}", unit, bfloat::kKindKeys[static_cast<size_t>(kind)], number, tick_count_);
+  const bool party = near_side(unit);
+  FloatLabel label;
+  label.text = std::move(text);
+  auto rows = [&](bool panel) {
+    return static_cast<int>(std::count_if(float_labels_.begin(), float_labels_.end(),
+                                          [&](const FloatLabel& other) { return other.unit == unit && other.panel == panel; }));
+  };
+  // The same label twice at once (two statuses of one cast resisted) shows once.
+  auto shown = [&](bool panel) {
+    return number == 0 && damage == 0 && std::any_of(float_labels_.begin(), float_labels_.end(), [&](const FloatLabel& other) {
+      return other.unit == unit && other.panel == panel && other.age < 2.0f && other.text == label.text;
+    });
+  };
+  label.unit = unit;
+  label.tone = tone;
+  label.number = number;
+  if ((place & bfloat::kOnPanel) && party && !shown(true)) {
+    // Flown at the panel as the numbers and labels over a unit are (panel_line_*); flat text when that cannot be drawn.
+    FloatLabel line = label;
+    line.panel = true;
+    line.row = rows(true);
+    const u32 colour = tone_colour(tone);
+    line.popped = number != 0 ? panel_line_tick(unit, number)
+                  : damage > 0 ? panel_line_damage(unit, line.text, colour, damage)
+                               : panel_line_label(unit, line.text, colour);
+    float_labels_.push_back(std::move(line));
+  }
+  if (!over || !(place & (party ? bfloat::kOverParty : bfloat::kOverEnemy))) return;
+  if (number != 0) {
+    spawn_pop(unit, std::abs(number), number > 0 ? 2 : bunit(unit).pc ? 1 : 0, number > 0 ? 3 : 0, true);
+    return;
+  }
+  if (shown(false)) return;
+  std::u32string plain = label.text;
+  std::erase_if(plain, bfloat::is_mark);
+  fonts_.prepare(lang_ == import::Lang::Jp ? ui::font::kKb : ui::font::kBn, plain);
+  label.panel = false;
+  label.row = rows(false);
+  label.ay = -40;
+  std::array<float, 3> world{};
+  float yaw = 0;
+  if (unit_ref_point(unit, 0xB, world, yaw)) {
+    const float to_eye[3] = {world[0] - cam_.eye[0], world[1] - cam_.eye[1], world[2] - cam_.eye[2]};
+    auto dot3 = [&](const std::array<float, 3>& axis) { return axis[0] * to_eye[0] + axis[1] * to_eye[1] + axis[2] * to_eye[2]; };
+    const std::array<int, 2> anchor = bnum::anchor_px(dot3(cam_.right), dot3(cam_.down), dot3(cam_.fwd), cam_.h);
+    label.ax = anchor[0];
+    label.ay = anchor[1];
+  }
+  // Flown as the miss glyph is (damv), with the numbers' overlap delay (one 11-px digit cell per 11 px of width).
+  float width = 0;
+  if (const int slot = bake_label(label.text, tone_colour(tone), width); slot >= 0) {
+    Pop pop;
+    pop.kind = 4;
+    pop.code = 0;
+    // The whole label stays in the picture (320 PS1 px, 4 px clear of each side) at its settled size: the anchor clamp keeps a number's
+    // point on screen, a label's width is clamped too. Its centre is the miss glyph's, 20.5 px right of the anchor.
+    const float half = 0.5f * width, limit = 156.0f;
+    const float centre = half >= limit ? 0.0f : std::clamp(static_cast<float>(label.ax) + 20.5f, half - limit, limit - half);
+    pop.ax = static_cast<int>(std::lround(centre - 20.5f));
+    pop.ay = label.ay;
+    pop.slot = slot;
+    pop.width = width;
+    pop.tint = 0xFFFFFFu;
+    pop.delay = pop_rects_.add(pop.ax, pop.ay, std::max(1, static_cast<int>(std::ceil(width / 11.0f))));
+    pop.end = bnum::digit_ticks(bnum::flight_for_code(pop.code), pop.delay);
+    pops_.push_back(pop);
+    label.popped = true;
+  }
+  float_labels_.push_back(std::move(label));
+}
+
+void BattleView::float_text_event(const battle::TextEvent& text, const std::u32string* seal_name) {
+  using Kind = battle::TextEvent::Kind;
+  const bool stat = text.set == 1 && text.bit >= 6 && text.bit <= 11;
+  const bool raised = text.value >= 100;
+  const std::u32string name = status_label(text.set, text.bit);
+  // No words but the game's: a stat is its Status screen name with an arrow; a status that leaves is its name after a dash; one the unit
+  // is immune to is a cross before its name, one whose roll failed its name before a miss.
+  const auto stat_text = [&](bool up) { return name + (up ? U" ↑" : U" ↓"); };
+  const auto lost = [](const std::u32string& label) { return U"-" + label; };
+  // The weak triangle in the weakness tone, then back to `tone` for the name.
+  const auto weak_prefix = [](int tone) { return bfloat::tone_mark(bfloat::kWeak) + bfloat::kWeakMark + bfloat::tone_mark(tone); };
+  // A colour seal (no plate) is a Seals label of its own: its Anti element's name in the seal's colour, whatever it tells; one that leaves
+  // has the dash in that colour too.
+  const std::u32string seal = seal_name ? *seal_name : seal_label(text.set, text.bit);
+  // A guard effect (Negate Physical / Magic) is a Guard effects label: its short word, a gain; gone, faded.
+  const std::u32string guard = guard_label(text.set, text.bit);
+  const auto seal_lost = [&] { return !seal.empty() && bfloat::is_mark(seal[0]) ? seal.substr(0, 1) + U"-" + seal.substr(1) : U"-" + seal; };
+  switch (text.kind) {
+    case Kind::Applied:
+      if (stat) float_label(text.unit, bfloat::kStats, raised ? bfloat::kGood : bfloat::kBad, stat_text(raised));
+      // A status that landed on a target weak to it: the weak triangle before its name.
+      else if (!seal.empty()) float_label(text.unit, bfloat::kSeals, bfloat::kBad, (text.weak ? weak_prefix(bfloat::kBad) : U"") + seal);
+      else if (!guard.empty()) float_label(text.unit, bfloat::kGuards, bfloat::kGood, guard);
+      else if (!name.empty()) float_label(text.unit, bfloat::kApplied, bfloat::kBad, (text.weak ? weak_prefix(bfloat::kBad) : U"") + name);
+      break;
+    case Kind::Resisted: {
+      // A failed roll: the name before a miss in the faded tone (the weak triangle first on a target weak to it).
+      const std::u32string what = seal.empty() ? resist_label(text.set, text.bit) : seal;
+      const int place = float_text_[seal.empty() ? bfloat::kResisted : bfloat::kSeals];
+      const bool party = near_side(text.unit);
+      if (what.empty() || place == bfloat::kOff) break;
+      const std::u32string line = (text.weak ? weak_prefix(bfloat::kMuted) : U"") + what;
+      if ((place & bfloat::kOnPanel) && party) float_status_miss(text.unit, line, true);
+      if (bfloat::shows_for(place & bfloat::kOverUnit, party)) float_status_miss(text.unit, line, false);
+      break;
+    }
+    case Kind::Immune:
+      // A target that takes no status at all (bit -1: Negate Magic holds) shows its guard effect, faded. KO (instant death) has no plate:
+      // the labels' own word for it.
+      if (text.bit < 0) float_label(text.unit, bfloat::kGuards, bfloat::kMuted, bfloat::kWordMagic[static_cast<size_t>(std::clamp(static_cast<int>(lang_), 0, 5))]);
+      else if (!seal.empty()) float_label(text.unit, bfloat::kSeals, bfloat::kMuted, U"×" + seal);
+      else if (const std::u32string what = resist_label(text.set, text.bit); !what.empty())
+        float_label(text.unit, bfloat::kResisted, bfloat::kMuted, U"×" + what);
+      break;
+    case Kind::Cured:
+      // A raised stat taken away is one that ran out (grey); a lowered one cured is a gain.
+      if (stat) float_label(text.unit, bfloat::kStats, raised ? bfloat::kMuted : bfloat::kGood, lost(stat_text(raised)));
+      else if (!seal.empty()) float_label(text.unit, bfloat::kSeals, bfloat::kGood, seal_lost());
+      else if (!guard.empty()) float_label(text.unit, bfloat::kGuards, bfloat::kMuted, lost(guard));
+      else if (!name.empty()) float_label(text.unit, bfloat::kCured, bfloat::kGood, lost(name));
+      break;
+    case Kind::Ended:
+      if (stat) float_label(text.unit, bfloat::kStats, bfloat::kMuted, lost(stat_text(raised)));
+      else if (!seal.empty()) float_label(text.unit, bfloat::kSeals, bfloat::kMuted, seal_lost());
+      else if (!guard.empty()) float_label(text.unit, bfloat::kGuards, bfloat::kMuted, lost(guard));
+      else if (!name.empty()) float_label(text.unit, bfloat::kEnded, bfloat::kMuted, lost(name));
+      break;
+    case Kind::Tick:
+      float_label(text.unit, bfloat::kTicks, text.value > 0 ? bfloat::kGood : bfloat::kPlain, {}, text.value);
+      break;
+    case Kind::Stamina: {
+      // Stamina in tenths, as the panel shows it, after the panel's own word ("Sta.").
+      static constexpr const char32_t* kSta[6] = {U"Sta.", U"End.", U"Vig.", U"Asd.", U"Vit.", U"Sta."};
+      const int tenths = std::abs(text.value);
+      float_label(text.unit, bfloat::kStamina, bfloat::kPlain,
+                  import::utf8_to_u32(std::format("{}{}.{} ", text.value < 0 ? '-' : '+', tenths / 10, tenths % 10)) +
+                      kSta[std::clamp(static_cast<int>(lang_), 0, 5)]);
+      break;
+    }
+    case Kind::Gauge:
+      float_label(text.unit, bfloat::kGauge, bfloat::kGold, U"Lv " + import::utf8_to_u32(std::format("{:+}", text.value)));
+      break;
+    case Kind::Counter:
+      float_label(text.unit, bfloat::kCounters, bfloat::kPlain, bfloat::kWordCounter[static_cast<size_t>(std::clamp(static_cast<int>(lang_), 0, 5))]);
+      break;
+  }
+}
+
+bool BattleView::event_labels_message(const battle::ActionEvent& event, int unit, int mode, bool cures) {
+  using Kind = battle::TextEvent::Kind;
+  const bool party = near_side(unit);
+  for (const battle::TextEvent& text : event.texts) {
+    if (text.unit != unit || text.after) continue;
+    const bool stat = text.set == 1 && text.bit >= 6 && text.bit <= 11;
+    if (mode == 7 && stat && text.kind == Kind::Applied && hide_status_messages_ && bfloat::shows_for(float_text_[bfloat::kStats], party)) return true;
+    const Kind kind = mode == 1 && cures ? Kind::Cured : Kind::Applied;
+    if (mode == 7 || stat || text.kind != kind) continue;
+    if (!seal_label(text.set, text.bit).empty()) {
+      if (hide_seal_messages_ && bfloat::shows_for(float_text_[bfloat::kSeals], party)) return true;
+    } else if (!guard_label(text.set, text.bit).empty()) {
+      if (kind == Kind::Applied && hide_guard_messages_ && bfloat::shows_for(float_text_[bfloat::kGuards], party)) return true;
+    } else if (hide_status_messages_ && !status_label(text.set, text.bit).empty() &&
+               bfloat::shows_for(float_text_[kind == Kind::Cured ? bfloat::kCured : bfloat::kApplied], party)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// A counter-attack floats when its action begins (the battle resolved the whole action already): over the unit that answers, before its
+// action plays.
+void BattleView::float_start_texts() {
+  if (!float_any_) return;
+  float_defer_ = true;
+  for (const battle::ActionEvent& event : act_.ev)
+    for (const battle::TextEvent& text : event.texts)
+      if (text.kind == battle::TextEvent::Kind::Counter) float_text_event(text);
+  float_defer_ = false;
+}
+
+// A cast caught in an element trap: over the caster once its preroll is over, as the trap's own effect starts (start_release): the trap
+// icon (gamma, the font's trap icon) and the caught element's name without its own icon.
+void BattleView::float_release_texts() {
+  if (!float_any_) return;
+  float_defer_ = true;
+  for (const battle::ActionEvent& event : act_.ev) {
+    if (!event.caught) continue;
+    std::u32string name = import::utf8_to_u32(element_name(event.element));
+    if (!name.empty() && name[0] >= 0x3B1 && name[0] <= 0x3B4) name.erase(0, 1);
+    float_label(event.actor, bfloat::kTraps, bfloat::kLoot, U"γ" + name);
+  }
+  float_defer_ = false;
+}
+
+void BattleView::float_event_texts(const battle::ActionEvent& event, bool after) {
+  if (!float_any_) return;
+  // All six colour seals with one outcome on one unit (Seal-All) are one label: the element's name, in the label's tone.
+  auto seals = [&](const battle::TextEvent& text) {
+    return std::count_if(event.texts.begin(), event.texts.end(), [&](const battle::TextEvent& other) {
+      return other.after == text.after && other.unit == text.unit && other.kind == text.kind && !seal_label(other.set, other.bit).empty();
+    });
+  };
+  for (const battle::TextEvent& text : event.texts) {
+    if (text.after != after || text.kind == battle::TextEvent::Kind::Counter) continue;
+    if (!seal_label(text.set, text.bit).empty() && seals(text) == 6) {
+      // The first seal (green, lo bit 11) floats the one label.
+      if (text.bit != 11) continue;
+      std::u32string name = import::utf8_to_u32(element_name(event.element));
+      if (!name.empty() && name[0] >= 0x3B1 && name[0] <= 0x3B4) name.erase(0, 1);
+      if (!name.empty()) float_text_event(text, &name);
+      continue;
+    }
+    float_text_event(text);
+  }
+  if (after) return;
+  // A weak / resisted element hit: on the panel its triangle and the damage; over the unit the triangle stands in front of the number
+  // (on_damage).
+  if (event.affinity != 0 && event.value > 0) {
+    const bool weak = event.affinity > 0;
+    float_label(event.target, bfloat::kAffinity, weak ? bfloat::kWeak : bfloat::kMuted, weak ? bfloat::kWeakMark : bfloat::kResistMark, 0, false,
+                event.value);
+  }
+  // A critical hit over the unit is its number, coloured and a size up (on_damage); on the panel a star.
+  if (event.crit && event.code == 0 && event.value > 0) float_label(event.target, bfloat::kCritical, bfloat::kGold, U"★", 0, false);
+  // The steal message's "1 x <item>" without the thief's name (btmes rows 0 / 1); the name without its leading icon code (Greek
+  // alpha..delta, the list icon), as the results screen shows it. A failed steal over the unit is its miss pop in the faded tone, a cross
+  // before it when there was nothing to steal (on_damage); on the panel the same words.
+  if (event.steal_msg == 0 || event.steal_msg == 1) {
+    std::u32string name = import::utf8_to_u32(stolen_name(event));
+    if (!name.empty() && name[0] >= 0x3B1 && name[0] <= 0x3B4) name.erase(0, 1);
+    float_label(event.target, bfloat::kSteals, bfloat::kLoot, U"1 x " + name);
+  } else if (event.steal_msg == 2) {
+    float_label(event.target, bfloat::kSteals, bfloat::kMuted, U"miss!", 0, false);
+  } else if (event.steal_msg == 3) {
+    float_label(event.target, bfloat::kSteals, bfloat::kMuted, U"×miss!", 0, false);
+  }
+}
+
+bool BattleView::steal_label_covers(const battle::ActionEvent& event) {
+  return float_any_ && hide_steal_messages_ && event.steal_msg >= 0 && event.target >= 0 &&
+         bfloat::shows_for(float_text_[bfloat::kSteals], near_side(event.target));
+}
+
+std::string BattleView::stolen_name(const battle::ActionEvent& event) {
+  const int id = event.steal_word & 0x7FFF;
+  if (event.steal_msg == 1) {
+    const std::string* name = lang_tables_.sysmes((0x17u << 16) | static_cast<u32>(id), lang_);
+    return name ? *name : tables_->element_name(id);
+  }
+  return import::u32_to_utf8(lang_tables_.item_name(id, lang_));
+}
+
+// The held events whose action is over: their action-end labels, and all the labels of an event that plays no hit (Defend, Run, Swap).
+void BattleView::release_after_texts() {
+  if (float_after_.empty()) return;
+  const int open = queue_.empty() ? std::numeric_limits<int>::max() : queue_.front().front().action;
+  std::erase_if(float_after_, [&](const battle::ActionEvent& event) {
+    if (event.action >= open) return false;
+    if (event.target < 0) float_event_texts(event, false);
+    float_event_texts(event, true);
+    return true;
+  });
+}
+
+// A party member's panel lines that could not be flown at the panel (panel_line_*: no label picture): flat text in the label font, a tick
+// right of the HP row, anything else above the panel's top edge, one row (8 PS1 px) above each earlier live line, rising and fading.
+void BattleView::build_panel_labels(int unit, float px, float py) {
+  namespace ft = ui::font;
+  const bool jp = lang_ == import::Lang::Jp;
+  for (const FloatLabel& label : float_labels_) {
+    if (!label.panel || label.popped || label.unit != unit) continue;
+    const int slot = flat_label_slot(label.text);
+    const float life = label.age / kFloatTicks;
+    const u8 alpha = static_cast<u8>(255.0f * std::clamp((1.0f - life) * 4.0f, 0.0f, 1.0f));
+    const float y = py + 13.0f - 8.0f * static_cast<float>(label.row) - 6.0f * life;
+    std::u32string text = label.number != 0 ? digits_u32(std::min(std::abs(label.number), 999)) : label.text;
+    std::erase_if(text, bfloat::is_mark);
+    fonts_.prepare(slot, text);
+    const u32 colour = tone_colour(label.tone);
+    const ft::Ink ink{render::pack_rgba(static_cast<u8>(colour & 0xFF), static_cast<u8>((colour >> 8) & 0xFF), static_cast<u8>((colour >> 16) & 0xFF), alpha), render::pack_rgba(20, 20, 20, alpha), false, false};
+    const float text_x = label.number != 0 ? px + 46.0f : px + 4.0f, text_y = label.number != 0 ? y : y - 22.0f;
+    add_text_op(slot, text, text_x * kPs1Px, text_y * kRowScale, ink, ft::slot(slot).scale * (jp ? 1.0f : 0.7f), ft::kLeft);
+  }
 }
 
 void BattleView::build_status_plate_column(u32 lo, bool right) {
@@ -863,6 +1656,7 @@ void BattleView::handle_input(const platform::Input& in) {
     if (any_pad) kb_mode_ = false;
     if (any_key) kb_mode_ = true;
   }
+  if (desc_.enabled) scroll_keys_.poll(in);
   using platform::Action;
   auto act = [&](Action action) { return platform::action_pressed(in, action); };
   const bool ok = act(Action::Ok) || pad(SDL_GAMEPAD_BUTTON_SOUTH);
@@ -1141,6 +1935,7 @@ void BattleView::handle_input(const platform::Input& in) {
     case Ui::Element: {
       // The plates are sliding: no input.
       if (!elem_slide_step(cell_ / data::kGridCols)) break;
+      if (desc_.enabled) desc_text_.move(scroll_keys_.step);
       // Left / Right = previous / next pickable level (wrap, levels above the gauge or without a valid cell are skipped),
       // the slot index is kept and snapped to the nearest valid slot (up first); Up / Down = previous / next valid slot over the ten slots with
       // wrap (used cells are valid); confirm on a used cell is refused with SFX 0x18.
@@ -1955,12 +2750,53 @@ void BattleView::build_element_ui() {
     }
     // Disc mode: the USA rows start at x 0x93.
     const float text_x = lang_ == import::Lang::Jp ? 187.0f : ps1_hud_ ? 147.0f : 171.0f;
-    for (int row = 0; row < 3; ++row) {
-      const std::string* text = lang_tables_.sysmes((0x1Au << 16) | static_cast<u32>(id * 3 + row), lang_);
-      if (text && !text->empty()) btext(1, import::utf8_to_u32(*text), text_x, static_cast<float>(row * 13 + 0x10), 0x757575);
+    if (desc_.enabled) {
+      element_description(id, text_x);
+    } else {
+      for (int row = 0; row < 3; ++row) {
+        const std::string* text = lang_tables_.sysmes((0x1Au << 16) | static_cast<u32>(id * 3 + row), lang_);
+        if (text && !text->empty()) btext(1, import::utf8_to_u32(*text), text_x, static_cast<float>(row * 13 + 0x10), 0x757575);
+      }
     }
   }
   set_group(desc0, 1);
+}
+
+// Detail panel tweaks (RDE only: the addon is off when played from the discs): the target text (row 0; with ConsumIcon a consumable's
+// "(Consum.)" as its x1 icon), the status chance line (StatusChance) and rows 1 and 2 as one paragraph, wrapped to the window (its frame's
+// right edge 314, JP 330, less kElemDescInset) in its three rows 13 apart, scrolled by line (desc_text_); the menu's scroll arrows
+// (menutim_31, 9 x 5 menu px, bobbing as the menu's) inside the frame's right edge when there is more.
+void BattleView::element_description(int id, float text_x) {
+  constexpr float kElemDescInset = 14, kArrowW = 22.5f, kArrowH = 5.0f * 960.0f / 432.0f;
+  constexpr int kRows = 3;
+  const float right = lang_ == import::Lang::Jp ? 330.0f : 314.0f;
+  const auto row_text = [&](int row) {
+    const std::string* text = lang_tables_.sysmes((0x1Au << 16) | static_cast<u32>(id * 3 + row), lang_);
+    return text ? *text : std::string();
+  };
+  std::u32string target = ui::join_rows({row_text(0)});
+  if (desc_.consum_icon) target = ui::consum_icon_target(std::move(target), import::utf8_to_u32(element_name(id)));
+  std::vector<std::u32string> paragraphs{std::move(target)};
+  if (desc_.status_chance && id > 0 && static_cast<size_t>(id) < tables_->elements.size())
+    paragraphs.push_back(ui::status_chance_line(tables_->elements[static_cast<size_t>(id)], lang_tables_, lang_));
+  paragraphs.push_back(ui::join_rows({row_text(1), row_text(2)}));
+  const auto measure = [&](std::u32string_view str) { return btext_width(1, std::u32string(str)); };
+  std::vector<ui::TextLine> lines;
+  for (const std::u32string& paragraph : paragraphs)
+    if (!paragraph.empty())
+      for (ui::TextLine& line : ui::wrap_spans({{paragraph}}, right - kElemDescInset - text_x, measure)) lines.push_back(std::move(line));
+  desc_text_.show(std::move(lines), kRows);
+  for (int row = 0; row < kRows; ++row) {
+    const size_t index = static_cast<size_t>(desc_text_.top() + row);
+    if (index >= desc_text_.lines().size()) break;
+    std::u32string shown;
+    for (const ui::TextSpan& span : desc_text_.lines()[index]) shown += span.text;
+    btext(1, shown, text_x, static_cast<float>(row * 13 + 0x10), 0x757575);
+  }
+  const float bob = static_cast<float>((tick_count_ / 4) % 5) * 960.0f / 432.0f, arrow_x = (right - 12) * kPs1Px;
+  if (desc_text_.more_above()) add_img(hud_[kHRoll], arrow_x, 11 * kRowScale - bob, kArrowW, kArrowH, 52.0f / 96, 0.5f, 88.0f / 96, 0.0f);
+  if (desc_text_.more_below())
+    add_img(hud_[kHRoll], arrow_x, (0x10 + 13 * kRows) * kRowScale + bob, kArrowW, kArrowH, 52.0f / 96, 0.0f, 88.0f / 96, 0.5f);
 }
 
 // Dopplegang's creature list: a 208 x 96 window at PS1 (0x38, 0x34),

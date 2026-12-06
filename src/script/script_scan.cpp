@@ -14,7 +14,10 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <tuple>
 #include <unordered_map>
+
+#include "core/features.h"
 
 namespace oc::script {
 
@@ -48,12 +51,34 @@ struct Const {
   int value;
 };
 
-// `consts` is sorted by variable.
+// A variable a party slot read wrote: `character` < 0 = it holds a slot's character (GET_PARTY_CHARACTER, the party variables), else
+// the slot of that character or -1 (FIND_PARTY_SLOT).
+struct PartyVar {
+  int var;
+  int character;
+  auto operator<=>(const PartyVar&) const = default;
+};
+
+// The script slots the engine starts itself (INIT, idle, talk, touch; the item slot only on an entity that sets ES.6, Scanner::
+// engine_slot); the others only RUN_SCRIPT starts.
+constexpr int kEngineSlots = 4;
+constexpr int kItemSlot = 4;
+// The last script character id (the game's 0..0x2C, then the ids a room's owner gives its own characters).
+constexpr int kLastCharacter = features::kModCharacterLast;
+
+// `consts` is sorted by variable, `party_vars` too. Without CharRef collection both party lists stay empty.
 struct Path {
   u32 pc = 0;
   std::vector<u32> stack;
   std::vector<Cond> conds;
   std::vector<Const> consts;
+  // The engine's party variables (0x0C / 0x0E / 0x10: the character in party slot 0 / 1 / 2) hold a slot's character from the start.
+  std::vector<PartyVar> party_vars = {{0x0C, -1}, {0x0E, -1}, {0x10, -1}};
+  // Characters the path shows in the party beyond its IF_IN_PARTY tests (a party slot read compared with the id), sorted. Kept apart
+  // from `conds`: only CharRef reads them.
+  std::vector<int> in_party;
+  // No branch, goto or meeting point since the slot's entry: the code runs whenever the slot does (Scanner::certain_party).
+  bool straight = true;
 };
 
 std::vector<Const>::const_iterator const_at(const std::vector<Const>& consts, int var) {
@@ -326,7 +351,7 @@ int operand_bias(u16 op) { return op == 0xC9 ? 0x200 : 0; }
 
 class Scanner {
  public:
-  explicit Scanner(const FieldScriptModule& module) : module_(module), index_(module.code.size(), kUndecoded) {}
+  Scanner(const FieldScriptModule& module, bool with_char_refs) : module_(module), char_refs_(with_char_refs), index_(module.code.size(), kUndecoded) {}
 
   RoomScanResult run() {
     const size_t count = module_.entity_count();
@@ -342,6 +367,11 @@ class Scanner {
       }
     }
     resolve();
+    result_.walk_cut = walk_cut_;
+    if (char_refs_) {
+      finish_char_refs();
+      for (auto& [var, writes] : var_writes_) result_.var_writes.push_back(std::move(writes));
+    }
     for (const auto& [site, conds] : hide_sites_) result_.entities[static_cast<size_t>(site.first)].inactive_when.push_back(conds);
     for (const int entity : reactivated_) result_.entities[static_cast<size_t>(entity)].reactivated = true;
     for (size_t entity = 0; entity < count; ++entity)
@@ -427,28 +457,44 @@ class Scanner {
     return cond.cmp != Cmp::AnyBit && cond.cmp != Cmp::NoBit;
   }
 
-  // Per meeting point and return context: the tests and constants that hold on every path walked there so far.
-  using MeetState = std::unordered_map<u64, std::pair<std::vector<Cond>, std::vector<Const>>>;
+  // Per meeting point and return context: the tests, constants and party slot reads that hold on every path walked there so far.
+  struct Met {
+    std::vector<Cond> conds;
+    std::vector<Const> consts;
+    std::vector<PartyVar> party_vars;
+    std::vector<int> in_party;
+  };
+  using MeetState = std::unordered_map<u64, Met>;
 
-  // A path arriving at a meeting point: true when it brings something new (the first arrival, or the common tests and constants
-  // shrank, which the path then carries on with); false when the walk has already been there with no more than it brings.
+  // A path arriving at a meeting point: true when it brings something new (the first arrival, or the common tests, constants or party
+  // slot reads shrank, which the path then carries on with); false when the walk has already been there with no more than it brings.
   static bool meet(MeetState& seen, Path& path) {
     const u64 key = static_cast<u64>(path.pc) | (static_cast<u64>(path.stack.size()) << 16) |
                     (static_cast<u64>(path.stack.empty() ? 0 : path.stack.back()) << 20);
-    auto [state, first] = seen.try_emplace(key, path.conds, path.consts);
+    auto [state, first] = seen.try_emplace(key, Met{path.conds, path.consts, path.party_vars, path.in_party});
     if (first) return true;
-    auto& [conds, consts] = state->second;
+    auto& [conds, consts, party_vars, in_party] = state->second;
     const auto has_cond = [&](const Cond& cond) { return std::find(path.conds.begin(), path.conds.end(), cond) != path.conds.end(); };
     if (std::all_of(conds.begin(), conds.end(), has_cond) &&
-        std::includes(path.consts.begin(), path.consts.end(), consts.begin(), consts.end(), const_before))
+        std::includes(path.consts.begin(), path.consts.end(), consts.begin(), consts.end(), const_before) &&
+        std::includes(path.party_vars.begin(), path.party_vars.end(), party_vars.begin(), party_vars.end()) &&
+        std::includes(path.in_party.begin(), path.in_party.end(), in_party.begin(), in_party.end()))
       return false;
     std::vector<Cond> common_conds;
     std::copy_if(conds.begin(), conds.end(), std::back_inserter(common_conds), has_cond);
     std::vector<Const> agreed = common_consts(consts, path.consts);
+    std::vector<PartyVar> common_reads;
+    std::set_intersection(party_vars.begin(), party_vars.end(), path.party_vars.begin(), path.party_vars.end(), std::back_inserter(common_reads));
+    std::vector<int> common_members;
+    std::set_intersection(in_party.begin(), in_party.end(), path.in_party.begin(), path.in_party.end(), std::back_inserter(common_members));
     conds = common_conds;
     consts = agreed;
+    party_vars = common_reads;
+    in_party = common_members;
     path.conds = std::move(common_conds);
     path.consts = std::move(agreed);
+    path.party_vars = std::move(common_reads);
+    path.in_party = std::move(common_members);
     return true;
   }
 
@@ -462,7 +508,9 @@ class Scanner {
       todo.push_back(std::move(path));
       std::push_heap(todo.begin(), todo.end(), later);
     };
-    push(Path{start, {}, {}, {}});
+    Path first{start, {}, {}, {}};
+    if (!char_refs_) first.party_vars.clear();
+    push(std::move(first));
     u32 steps = 0;
     while (!todo.empty() && steps < kWalkCap) {
       std::pop_heap(todo.begin(), todo.end(), later);
@@ -473,9 +521,17 @@ class Scanner {
           push(std::move(path));
           break;
         }
-        if (path.pc >= meeting_.size() || (meeting_[path.pc] && !meet(seen, path))) break;
+        if (path.pc >= meeting_.size()) {
+          walk_cut_ = true;
+          break;
+        }
+        if (meeting_[path.pc] && !meet(seen, path)) break;
+        if (meeting_[path.pc] && path.pc != start) path.straight = false;
         const Decoded* entry = decoded(path.pc);
-        if (!entry) break;
+        if (!entry) {
+          walk_cut_ = true;
+          break;
+        }
         const Insn* ins = &entry->ins;
         ++steps;
         visit(entity, slot, *entry, path);
@@ -490,10 +546,14 @@ class Scanner {
         if (ins->flow == Flow::Goto) {
           if (ins->targets.empty()) break;
           path.pc = ins->targets.front().first;
+          path.straight = false;
           continue;
         }
         if (ins->key == 0x05) {
-          if (path.stack.size() >= kStackDepth || ins->targets.empty()) break;
+          if (path.stack.size() >= kStackDepth || ins->targets.empty()) {
+            walk_cut_ = true;
+            break;
+          }
           path.stack.push_back(next);
           path.pc = ins->targets.front().first;
           continue;
@@ -503,6 +563,7 @@ class Scanner {
           continue;
         }
         Branch branch = branch_of(*entry);
+        path.straight = false;
         if (branch.jump_live) {
           Path other = path;
           other.pc = ins->targets.front().first;
@@ -514,6 +575,7 @@ class Scanner {
         path.pc = next;
       }
     }
+    if (!todo.empty()) walk_cut_ = true;
     result_.steps += steps;
   }
 
@@ -521,6 +583,26 @@ class Scanner {
     if (!cond) return;
     if (std::find(path.conds.begin(), path.conds.end(), *cond) == path.conds.end()) path.conds.push_back(*cond);
     if (cond->subject == Subject::Var && cond->cmp == Cmp::Eq && !cond->value_var) set_const(path.consts, cond->id, cond->value);
+    if (const std::optional<int> character = party_test(path, *cond)) add_party_fact(path, *character);
+  }
+
+  static void add_party_fact(Path& path, int character) {
+    const auto at = std::lower_bound(path.in_party.begin(), path.in_party.end(), character);
+    if (at == path.in_party.end() || *at != character) path.in_party.insert(at, character);
+  }
+
+  // The character a test of a party slot read shows in the party: a slot's character equal to n, or the slot FIND_PARTY_SLOT found for
+  // n equal to 0, 1 or 2 (only equality: a variable the module reads unsigned turns the -1 for "absent" into 0xFFFF).
+  static std::optional<int> party_test(const Path& path, const Cond& cond) {
+    if (cond.subject != Subject::Var || cond.value_var || cond.cmp != Cmp::Eq) return std::nullopt;
+    const auto read = std::find_if(path.party_vars.begin(), path.party_vars.end(), [&](const PartyVar& party_var) { return party_var.var == cond.id; });
+    if (read == path.party_vars.end()) return std::nullopt;
+    if (read->character < 0) {
+      if (cond.value > 0 && cond.value <= kLastCharacter) return cond.value;
+    } else if (cond.value >= 0 && cond.value <= 2 && read->character > 0) {
+      return read->character;
+    }
+    return std::nullopt;
   }
 
   void visit(int entity, int slot, const Decoded& entry, Path& path) {
@@ -541,7 +623,10 @@ class Scanner {
         for (const auto& cond : {branch.fall, branch.jump})
           if (cond) init_tests_.insert(*cond);
       }
+      if (ins.key == 0x0E && path.straight) straight_setup_pc_.insert(entity);
     }
+    if (ins.key == 0x0F || ins.key == 0xD1) set_up_as_other_.insert(entity);
+    if (ins.key == 0x0E) runs_setup_pc_.insert(entity);
     if (ins.key == 0x36 && ins.ops.size() >= 2 && ins.ops[0].value != 0) {
       const int target = ins.ops[1].value == kThisEntity ? entity : ins.ops[1].value;
       if (target < static_cast<int>(result_.entities.size())) reactivated_.insert(target);
@@ -581,6 +666,94 @@ class Scanner {
       if (slot == 0) note_literal(init_literals_[static_cast<size_t>(entity)][var], value);
       set_const(path.consts, var, value);
       std::erase_if(path.conds, [&](const Cond& cond) { return cond.subject == var_subject(var) && cond.id == var; });
+      std::erase_if(path.party_vars, [&](const PartyVar& party_var) { return party_var.var == var; });
+    });
+    if (!char_refs_) return;
+    note_var_writes(entry, path);
+    // SET from a variable that holds a party slot read: the copy is the same read (a scene that copies PARTY_MEMBER_n and dispatches
+    // on the character).
+    if (ins.key == 0x10 && ops.size() >= 2 && ops[1]->kind == OperandKind::Var) {
+      const auto source = std::find_if(path.party_vars.begin(), path.party_vars.end(),
+                                       [&](const PartyVar& party_var) { return party_var.var == ops[1]->value; });
+      if (source != path.party_vars.end()) {
+        path.party_vars.push_back({ops[0]->value, source->character});
+        std::sort(path.party_vars.begin(), path.party_vars.end());
+      }
+    }
+    if (ins.key == 0xAE && !ins.ops.empty() && (ins.ops[0].value & 1)) item_triggers_.insert(entity);
+    if (ins.key == 0x03 || ins.key == 0x04 || ins.key == 0x0E) result_.entities[static_cast<size_t>(entity)].resettable = true;
+    // FIND_PARTY_SLOT (the slot of character U, or -1) / GET_PARTY_CHARACTER (the character in slot U).
+    if ((ins.key == 0x98 || ins.key == 0x99) && !entry.dests.empty() && ops.size() >= 2 && (ins.key == 0x99 || ops[1]->kind == OperandKind::Imm)) {
+      path.party_vars.push_back({entry.dests[0], ins.key == 0x99 ? -1 : ops[1]->value});
+      std::sort(path.party_vars.begin(), path.party_vars.end());
+    }
+    note_char_refs(entity, slot, ins, path);
+    // REMOVE_FROM_PARTY takes a character out: by id that one, by party slot (FD..FF) any. ADD_TO_PARTY gives no fact: it is refused
+    // when the party is full.
+    if (ins.key == 0x7D && !ins.ops.empty()) {
+      if (ins.ops[0].value <= kLastCharacter) std::erase(path.in_party, ins.ops[0].value);
+      else path.in_party.clear();
+    }
+  }
+
+  // How the instruction writes global variables (VarWrites). A computed SET_VAR_BIT / CLEAR_VAR_BIT is RoomScanResult::writes_any.
+  void note_var_writes(const Decoded& entry, const Path& path) {
+    const Insn& ins = entry.ins;
+    const auto& ops = entry.values;
+    // The variable's record; nullptr for a room variable, or for an odd id (its word then counts as `any`).
+    const auto record = [&](int var) -> VarWrites* {
+      if (var < 0 || var >= kRoomVarBase) return nullptr;
+      VarWrites& writes = var_writes_[var & ~1];
+      writes.var = var & ~1;
+      if (var & 1) {
+        writes.any = true;
+        return nullptr;
+      }
+      return &writes;
+    };
+    switch (ins.key) {
+      // SET_BIT, CLEAR_BIT (bits from 16 change nothing), AND, OR.
+      case 0x15:
+      case 0x16:
+      case 0x19:
+      case 0x1A: {
+        if (ops.empty()) return;
+        VarWrites* writes = record(ops[0]->value);
+        if (!writes) return;
+        if (ops.size() < 2 || ops[1]->kind != OperandKind::Imm) {
+          writes->any = true;
+          return;
+        }
+        const int operand = ops[1]->value;
+        if (ins.key == 0x15 && (operand & 31) < 16) writes->sets |= 1 << (operand & 31);
+        if (ins.key == 0x16 && (operand & 31) < 16) writes->clears |= 1 << (operand & 31);
+        if (ins.key == 0x19) writes->clears |= ~operand & 0xFFFF;
+        if (ins.key == 0x1A) writes->sets |= operand & 0xFFFF;
+        return;
+      }
+      case 0x71:
+      case 0x72:
+        if (!ops.empty() && ops[0]->kind == OperandKind::Imm) {
+          const int bit_ref = ops[0]->value & 0xFFFF;
+          if (VarWrites* writes = record((bit_ref >> 5) * 2)) (ins.key == 0x71 ? writes->sets : writes->clears) |= 1 << (bit_ref & 0xF);
+        }
+        return;
+      default: break;
+    }
+    if (ins.key == 0x65 || ins.key == 0x77 || ins.key == 0xFE48)
+      for (const Operand* operand : ops)
+        if (operand->kind == OperandKind::Word)
+          if (VarWrites* writes = record(operand->value)) writes->any = true;
+    // Only a literal operand counts as a value: a path constant read from a variable may differ while other scripts run.
+    const bool literal = ins.key == 0x11 || ins.key == 0x12 || (ins.key == 0x10 && ops.size() >= 2 && ops[1]->kind == OperandKind::Imm);
+    for_each_write(entry, path.consts, [&](int var, std::optional<int> value) {
+      VarWrites* writes = record(var);
+      if (!writes) return;
+      if (value && literal) {
+        if (std::find(writes->values.begin(), writes->values.end(), *value) == writes->values.end()) writes->values.push_back(*value);
+      } else {
+        writes->any = true;
+      }
     });
   }
 
@@ -592,6 +765,171 @@ class Scanner {
   static void note_literal(Literals& literals, std::optional<int> value) {
     if (value) literals.values.insert(*value);
     else literals.computed = true;
+  }
+
+  // Records a site, or shrinks its tests to the ones this path has too (the tests common to every path recorded there).
+  // The path's tests plus its party facts (Path::in_party) as InParty tests.
+  static void merge_conds(std::map<std::tuple<int, int, u32, int>, std::vector<Cond>>& sites, std::tuple<int, int, u32, int> key, const Path& path) {
+    std::vector<Cond> here = path.conds;
+    for (const int character : path.in_party) {
+      const Cond in_party{Subject::InParty, character, Cmp::Eq, 1};
+      if (std::find(here.begin(), here.end(), in_party) == here.end()) here.push_back(in_party);
+    }
+    const auto [site, first] = sites.try_emplace(key, here);
+    if (!first) std::erase_if(site->second, [&](const Cond& cond) { return std::find(here.begin(), here.end(), cond) == here.end(); });
+  }
+
+  // The actor operands of the instruction that name a party member by character id (0x80 + n, n != 0), and the RUN_SCRIPTs with their
+  // target, whatever it is (0xFB = this one; finish_char_refs resolves the others). SETUP_PC and REMOVE_FROM_PARTY read
+  // their c operand as a character id, not an actor.
+  void note_char_refs(int entity, int slot, const Insn& ins, const Path& path) {
+    if (ins.key == 0x0E || ins.key == 0x7D) return;
+    for (const Operand& operand : ins.ops)
+      if (operand.kind == OperandKind::Char && is_char_actor(operand.value))
+        merge_conds(char_ref_sites_, {entity, slot, ins.off, operand.value - 0x80}, path);
+    if ((ins.key == 0x07 || ins.key == 0x08 || ins.key == 0x09) && ins.ops.size() >= 2 && ins.ops[0].kind == OperandKind::Char) {
+      const int target = ins.ops[0].value == kThisEntity ? entity : ins.ops[0].value;
+      merge_conds(spawn_sites_, {entity, slot, ins.off, target << 8 | (ins.ops[1].value & 0x1F)}, path);
+    }
+  }
+
+  static bool is_char_actor(int value) { return value > 0x80 && value <= 0x80 + kLastCharacter; }
+
+  // The slots the engine starts itself: INIT and idle of every entity, and talk and touch of an entity that does not hold a party slot
+  // (FieldWorld::step_triggers skips those); the item slot (4) only of such an entity whose scripts set ES.6 (AE with an odd operand:
+  // a key item shown in talk range starts slot 4 only with it, FieldWorld::step_triggers). Elsewhere only RUN_SCRIPT starts slot 4.
+  // An entity counts as a party slot's only when that is certain: its INIT runs SETUP_PC before any branch, goto or meeting point and
+  // nothing sets it up as an NPC or a monster. The engine binds the party to whichever entity runs SETUP_PC, so an uncertain one keeps
+  // its talk and touch slots as engine starts.
+  bool engine_slot(int entity, int slot) const {
+    if (certain_party(entity)) return slot < 2;
+    if (slot == kItemSlot) return item_triggers_.contains(entity);
+    return slot < kEngineSlots;
+  }
+  bool certain_party(int entity) const { return straight_setup_pc_.contains(entity) && !set_up_as_other_.contains(entity); }
+
+  // Fills result_.char_refs. A slot the engine does not start itself (engine_slot) inherits the party tests that hold at every
+  // RUN_SCRIPT starting it, its starter's inherited ones included (a fixed point, from "every test" down). A RUN_SCRIPT on a party
+  // slot (FD..FF) may start that slot of any entity that runs SETUP_PC; one on character n starts it only with n in the party (else it
+  // is skipped).
+  // Code no running slot can reach (neither the engine nor a RUN_SCRIPT of a reachable slot starts it) never runs: its references are
+  // marked unreachable and its RUN_SCRIPTs start nothing; after a walk stopped short every slot counts as reachable.
+  void finish_char_refs() {
+    using SlotKey = std::pair<int, int>;
+    struct Start {
+      SlotKey from, to;
+      const std::vector<Cond>* site;
+    };
+    std::deque<std::vector<Cond>> starter_conds;
+    std::vector<Start> starts;
+    for (const auto& [key, conds] : spawn_sites_) {
+      const auto& [entity, slot, offset, target] = key;
+      const int code = target >> 8, started = target & 0x1F;
+      // A room entity; any other reference (a character, a party slot FD..FF): any entity some walked SETUP_PC runs on, as the engine
+      // binds the party to whichever entity runs it (every entity after a walk stopped short).
+      std::vector<int> targets;
+      if (code < 0x80) {
+        targets = {code};
+      } else {
+        for (size_t to = 0; to < result_.entities.size(); ++to)
+          if (walk_cut_ || runs_setup_pc_.contains(static_cast<int>(to))) targets.push_back(static_cast<int>(to));
+      }
+      const std::vector<Cond>* site = &conds;
+      if (is_char_actor(code)) {
+        starter_conds.push_back(conds);
+        starter_conds.back().push_back(Cond{Subject::InParty, code - 0x80, Cmp::Eq, 1});
+        site = &starter_conds.back();
+      }
+      for (const int to : targets)
+        if (to < static_cast<int>(result_.entities.size())) starts.push_back({{entity, slot}, {to, started}, site});
+    }
+    // The code walked under (entity, slot) runs when the engine or a reachable RUN_SCRIPT starts one of the slots sharing its pointer.
+    std::set<SlotKey> script_started;
+    const auto runs = [&](int entity, int slot) {
+      if (walk_cut_) return true;
+      const u16 ptr = module_.script_ptr(static_cast<size_t>(entity), static_cast<size_t>(slot));
+      for (int alias = 0; alias < kScriptSlots; ++alias)
+        if ((alias == slot || module_.script_ptr(static_cast<size_t>(entity), static_cast<size_t>(alias)) == ptr) &&
+            (engine_slot(entity, alias) || script_started.contains({entity, alias})))
+          return true;
+      return false;
+    };
+    for (bool grew = true; grew;) {
+      grew = false;
+      for (const Start& start : starts)
+        if (runs(start.from.first, start.from.second) && script_started.insert(start.to).second) grew = true;
+    }
+    std::map<SlotKey, std::vector<std::pair<SlotKey, const std::vector<Cond>*>>> starters;
+    for (const Start& start : starts)
+      if (!engine_slot(start.to.first, start.to.second) && runs(start.from.first, start.from.second))
+        starters[start.to].push_back({start.from, start.site});
+    std::map<SlotKey, std::vector<Cond>> inherited;
+    const auto party_only = [](const std::vector<Cond>& conds) {
+      std::vector<Cond> out;
+      std::copy_if(conds.begin(), conds.end(), std::back_inserter(out), [](const Cond& cond) { return cond.subject == Subject::InParty; });
+      return out;
+    };
+    const auto intersect = [](std::optional<std::vector<Cond>>& into, const std::vector<Cond>& other) {
+      if (!into) into = other;
+      else std::erase_if(*into, [&](const Cond& cond) { return std::find(other.begin(), other.end(), cond) == other.end(); });
+    };
+    // What code walked under (entity, slot) inherits: the walk covered every slot of the entity that shares its pointer, so the tests
+    // common to all of them. None when one of them is an engine start or nothing starts it; "pending" (nullopt with `pending` set)
+    // while a started one has no result yet.
+    const auto inherited_by = [&](int entity, int slot, bool& pending) -> std::optional<std::vector<Cond>> {
+      pending = false;
+      const u16 ptr = module_.script_ptr(static_cast<size_t>(entity), static_cast<size_t>(slot));
+      std::optional<std::vector<Cond>> common;
+      for (int alias = 0; alias < kScriptSlots; ++alias) {
+        if (alias != slot && module_.script_ptr(static_cast<size_t>(entity), static_cast<size_t>(alias)) != ptr) continue;
+        if (engine_slot(entity, alias) || !starters.contains({entity, alias})) {
+          pending = false;
+          return std::nullopt;
+        }
+        const auto found = inherited.find({entity, alias});
+        if (found == inherited.end()) {
+          pending = true;
+          continue;
+        }
+        intersect(common, found->second);
+      }
+      if (pending && !common) return std::nullopt;
+      pending = pending && !common;
+      return common;
+    };
+    for (bool changed = true; changed;) {
+      changed = false;
+      for (const auto& [started, sites] : starters) {
+        std::optional<std::vector<Cond>> common;
+        for (const auto& [starter, conds] : sites) {
+          std::vector<Cond> here = party_only(*conds);
+          bool pending = false;
+          const std::optional<std::vector<Cond>> up = inherited_by(starter.first, starter.second, pending);
+          if (pending) continue;
+          if (up)
+            for (const Cond& cond : *up)
+              if (std::find(here.begin(), here.end(), cond) == here.end()) here.push_back(cond);
+          intersect(common, here);
+        }
+        if (!common) continue;
+        const auto own = inherited.find(started);
+        if (own == inherited.end() || own->second.size() != common->size() ||
+            !std::is_permutation(own->second.begin(), own->second.end(), common->begin())) {
+          inherited[started] = std::move(*common);
+          changed = true;
+        }
+      }
+    }
+    for (const auto& [key, conds] : char_ref_sites_) {
+      const auto& [entity, slot, offset, character] = key;
+      CharRef ref{entity, slot, offset, character, conds};
+      ref.reachable = runs(entity, slot);
+      bool pending = false;
+      if (const std::optional<std::vector<Cond>> found = inherited_by(entity, slot, pending); found && !pending)
+        for (const Cond& cond : *found)
+          if (std::find(ref.conds.begin(), ref.conds.end(), cond) == ref.conds.end()) ref.conds.push_back(cond);
+      result_.char_refs.push_back(std::move(ref));
+    }
   }
 
   // Records the event at the instruction, or merges this path into the one already recorded there (its tests shrink to the common
@@ -803,6 +1141,8 @@ class Scanner {
   }
 
   const FieldScriptModule& module_;
+  // Collect CharRefs (the party slot reads, the party facts, the RUN_SCRIPT sites).
+  bool char_refs_ = false;
   RoomScanResult result_;
   // Per code offset: the index into decoded_, kUndecoded, or kUndecodable.
   std::vector<int> index_;
@@ -821,6 +1161,21 @@ class Scanner {
   // Entities some walked 36 makes active; global variables some walked instruction writes (even byte offsets).
   std::set<int> reactivated_;
   std::set<int> written_;
+  // Entities some walked AE (SET_ES6) with an odd operand runs on: a shown key item may start their slot 4.
+  std::set<int> item_triggers_;
+  // certain_party: entities whose INIT runs SETUP_PC on its straight line from the entry (Path::straight), entities some walked
+  // SETUP_NPC / D1 sets up as something else.
+  std::set<int> straight_setup_pc_, set_up_as_other_;
+  // Entities some walked SETUP_PC runs on, in any slot: the only ones the engine can bind to a party slot (FieldWorld::setup_pc).
+  std::set<int> runs_setup_pc_;
+  // Some walk stopped short (the step cap, undecodable code, a full call stack, code past the end): its RUN_SCRIPTs may be unseen.
+  bool walk_cut_ = false;
+  // (entity, slot, offset, character) -> the tests on every path there; (entity, slot, offset, target entity << 8 | target slot) of a
+  // RUN_SCRIPT -> the same.
+  std::map<std::tuple<int, int, u32, int>, std::vector<Cond>> char_ref_sites_;
+  std::map<std::tuple<int, int, u32, int>, std::vector<Cond>> spawn_sites_;
+  // Global variable -> how the walked scripts may write it (RoomScanResult::var_writes).
+  std::map<int, VarWrites> var_writes_;
 };
 
 const char* cmp_text(Cmp cmp) {
@@ -839,7 +1194,82 @@ const char* cmp_text(Cmp cmp) {
 
 }  // namespace
 
-RoomScanResult scan_script(const FieldScriptModule& module) { return Scanner(module).run(); }
+RoomScanResult scan_script(const FieldScriptModule& module, bool with_char_refs) { return Scanner(module, with_char_refs).run(); }
+
+bool is_checked(const CharRef& ref) {
+  return std::find(ref.conds.begin(), ref.conds.end(), Cond{Subject::InParty, ref.character, Cmp::Eq, 1}) != ref.conds.end();
+}
+
+std::vector<int> unchecked_characters(const RoomScanResult& scan, const std::function<int(int)>& read_var, const std::function<bool(int)>& inactive,
+                                      const std::function<int(int)>& entry_var, const std::function<bool(int, int)>& parked) {
+  // The story values the room's SET_SCENARIOs write; any one it cannot resolve leaves the story counter open.
+  std::vector<int> story_values;
+  bool story_open = false;
+  for (const ScanEvent& event : scan.events)
+    if (event.kind == EventKind::Scenario) {
+      if (event.values.empty()) story_open = true;
+      story_values.insert(story_values.end(), event.values.begin(), event.values.end());
+    }
+  // Whether some write of the room's scripts may make the test, failing at `now`, pass: a bit test by a write that sets (AnyBit) or
+  // clears (NoBit: every bit of the mask set now) that bit, a literal's bits included; any other test by a literal that passes it, and
+  // by any bit write.
+  // Variables the engine writes outside the scripts: 0x7E (FE 85), from 0x300 the registered entities' positions and the scroll
+  // (FE 4F, every frame) and Kid's pending grid (FE 69).
+  constexpr int kEngineWrittenFrom = 0x300;
+  constexpr int kClearedSaveVar = 0x7E;
+  // The test holds for the value read signed or unsigned, against the literal read either way: the room's own module decides how a
+  // variable is read, and the values here may come from another room's reading (the entry snapshot) or from a literal.
+  const auto passes = [](int value, const Cond& cond) {
+    for (const int lhs : {static_cast<int>(static_cast<s16>(value & 0xFFFF)), value & 0xFFFF})
+      for (const int rhs : {cond.value, static_cast<int>(static_cast<s16>(cond.value & 0xFFFF)), cond.value & 0xFFFF})
+        if (holds(lhs, cond.cmp, rhs)) return true;
+    return false;
+  };
+  const auto may_pass = [&](const Cond& cond, int now) {
+    if (cond.id >= kEngineWrittenFrom || (cond.id & ~1) == kClearedSaveVar || (cond.id & 1)) return true;
+    const auto found = std::lower_bound(scan.var_writes.begin(), scan.var_writes.end(), cond.id,
+                                        [](const VarWrites& writes, int var) { return writes.var < var; });
+    if (found == scan.var_writes.end() || found->var != cond.id) return false;
+    if (found->any) return true;
+    int sets = found->sets, clears = found->clears;
+    for (const int value : found->values) {
+      sets |= value & 0xFFFF;
+      clears |= ~value & 0xFFFF;
+    }
+    const int mask = cond.value & 0xFFFF;
+    if (cond.cmp == Cmp::AnyBit) return (sets & mask) != 0;
+    if (cond.cmp == Cmp::NoBit) return (now & mask & ~clears) == 0;
+    if (found->sets || found->clears) return true;
+    return std::any_of(found->values.begin(), found->values.end(), [&](int value) { return passes(value, cond); });
+  };
+  // A test that failed when the room loaded, fails now and keeps failing for the room's stay: on the story counter, the entrance or a
+  // global variable past the scratch range, that no write of the room's scripts can make pass (for the story counter: that nothing
+  // else writes, and that no value a SET_SCENARIO of the room writes passes). One that passed at entry may have started a loop that
+  // still runs after it.
+  const auto fails_for_stay = [&](const Cond& cond) {
+    if (!read_var || scan.writes_any || cond.subject != Subject::Var || cond.value_var || cond.id >= kRoomVarBase) return false;
+    if (cond.id != kStoryVar && cond.id != kEntranceVar && cond.id < kFirstFlagVar) return false;
+    const int now = read_var(cond.id);
+    if (passes(now, cond)) return false;
+    if (entry_var && passes(entry_var(cond.id), cond)) return false;
+    if (cond.id != kStoryVar) return !may_pass(cond, now);
+    if (std::binary_search(scan.written.begin(), scan.written.end(), cond.id & ~1)) return false;
+    return !story_open && std::none_of(story_values.begin(), story_values.end(), [&](int value) { return passes(value, cond); });
+  };
+  std::set<int> out;
+  for (const CharRef& ref : scan.char_refs) {
+    if (!ref.reachable || is_checked(ref)) continue;
+    if (std::any_of(ref.conds.begin(), ref.conds.end(), fails_for_stay)) continue;
+    if (static_cast<size_t>(ref.entity) < scan.entities.size()) {
+      const EntityScan& own = scan.entities[static_cast<size_t>(ref.entity)];
+      if (inactive && own.role != EntityRole::Party && !own.reactivated && inactive(ref.entity)) continue;
+      // After a walk stopped short a 03 / 04 may be unseen (resettable not known): no parked scenes then.
+      if (parked && !scan.walk_cut && !own.resettable && parked(ref.entity, ref.slot)) continue;
+    }
+    out.insert(ref.character);
+  }
+  return {out.begin(), out.end()};
+}
 
 GiveClass give_class(int id) {
   if (id <= 0) return GiveClass::None;
