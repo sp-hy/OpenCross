@@ -566,6 +566,7 @@ struct MainMenu::Impl {
   void element_row_tint(int id, float x, float y);
   Tex* plate_tex(int tile);
   void element_info(int id, float x, float y0, float y1, float pitch);
+  std::string element_target(int id);
   int colour_index(int character, int id) const;
   void plate(int character, int id, float x, float y);
   void empty_box(float x, float y);

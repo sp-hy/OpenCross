@@ -122,7 +122,7 @@ A value `v` unlocks bit `v % 10` of the character's unlock mask for grid row `v 
 |---|---|---|---|
 | 0x00 | u8 | flags: `0x80` = the cast neither enters the field ring nor the cast-colour history; `(b & 0x30) == 0x10` = consumable stack (up to 5 per grid cell in the menu); `b & 0x44` and byte 4 & 0x41 gate the enemy element pick (`battlescript.md` 3.3) | C |
 | 0x01 | u8 | flags: `0x02` = fixed element, cannot be moved or removed in the menu (every id >= 0x80 is fixed too); 01 for ordinary attack elements | C |
-| 0x04 | u8 | flag byte: 0x80, or 0x90 (seen on Deluge, Iceberg, Inferno, Magma Bomb). Bit 0x10 = hits its whole range (every target of the side); bits 0x41 exclude it from the enemy element pick | I |
+| 0x04 | u8 | targeting: bit 0x04 = Self; else bits 0xC0 pick the side (0x80 alone = enemy, 0x80 + 0x40 = ally / enemy, 0x80 clear = ally); bit 0x10 = hits its whole range (every target of the side). Bits 0x41 exclude it from the enemy element pick. The Elements screens and the element shop build their target text from this byte (`rules/menus.md` sections 5, 8); the Elements screens and the USA disc's shop panel read bit 0x04 as "Self", the shop's other panels (HD, the Japanese disc) read only the side and range | C |
 | 0x03 | u8 | bit `0x80` = innate-colour only: only a character whose innate colour equals the element's colour may place it (menu) | C |
 | 0x05 | u8 | colour bit (80 blue, 20 red, 40 yellow, 04 green, 10 black, 08 white); `FC` = all colours | V |
 | 0x06 | u8 | element level 1..6 (Aqua Beam 1, Ice Lance 2, Aqua Ball 3, Ice Blast 4, Deluge 5, Iceberg 6) | V |
