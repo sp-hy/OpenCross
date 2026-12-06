@@ -572,7 +572,7 @@ std::string MainMenu::Impl::innate_caption(int character, int id) {
 }
 
 // Detail panel tweaks: the Elements screens' box (desc_box in element_layout): the element's line ("Lv", the level, plus-minus and
-// the level reach, then the target text, description row 0; with ConsumIcon a consumable's "(Consum.)" as its x1 icon), with
+// the level reach, then the target text, element_target; with ConsumIcon a consumable's "(Consum.)" as its x1 icon), with
 // StatusChance the status chance line (description_text.h), the innate-colour caption (character >= 0: the grid), then the description
 // (rows 1 and 2 as one paragraph, join_rows), all wrapped to the box. `id` 0 = an empty box.
 void MainMenu::Impl::element_box(int character, int id, float x) {
@@ -586,7 +586,7 @@ void MainMenu::Impl::element_box(int character, int id, float x) {
     std::u32string head = utf32(menu_str(0x801F29B0, "Lv")) + U" " + utf32(std::to_string(rules->el_level(id)));
     const data::ElemRec* record = rules->elem(id);
     if (record) head += U" ±" + utf32(std::to_string(record->raw[0x12] & 0xF));
-    std::u32string target = join_rows({description(0)});
+    std::u32string target = utf32(element_target(id));
     if (desc.consum_icon) target = consum_icon_target(std::move(target), element_name(id));
     if (!target.empty()) head += U" " + target;
     add(head);
@@ -822,8 +822,8 @@ void MainMenu::Impl::build_grid() {
     // Any id with a record, techs included (a tech in the grid or returned to the stock): the game describes them as elements.
     const int id = focus == 1 ? gs->cell_element(character, cell_row, cell_col) : list_element(list_cur);
     if (desc.enabled) {
-      element_box(character, rules->is_element(id) ? id : 0, 260);
-    } else if (rules->is_element(id)) {
+      element_box(character, rules->elem(id) ? id : 0, 260);
+    } else if (rules->elem(id)) {
       // The JP disc puts the description 4 pixels higher.
       element_info(id, 260, 344, font_build(face_gn, import::Ps1Font::Build::Console) ? 380.0f : 384.0f, 19.5f);
       if (rules->el_innate_only(id)) TPfit(260, 362, utf32(innate_caption(character, id)), 210, kName, 0.74f);

@@ -86,9 +86,10 @@ constexpr std::array<Setting, 4> kDetailedDescriptionsSettings = {{
     {"SmallText", 0, 0, 1, "Smaller font, 5 rows of text"},
 }};
 
-// Party swap, the party screen tweaks, the randomizer, floating text and detail panel tweaks work on the game as shipped (addons). The mod UI and model source
-// ops have no setting: a mod's own scripts use them (and check the level first), and name them in Requires (mod kits). So does the
-// button panel: the engine's own correction of kji_b01i uses it for the story's code machine, and a mod's script can use it for a code of its own.
+// Party swap, the party screen tweaks, the randomizer, floating text and the detail panel tweaks work on the game as shipped (addons).
+// The mod UI and model source ops have no setting: a mod's own scripts use them (and check the level first), and name them in Requires
+// (mod kits). So does the button panel: the engine's own correction of kji_b01i uses it for the story's code machine, and a mod's script
+// can use it for a code of its own.
 constexpr std::array<Feature, 9> kFeatures = {{
     {kExtensionRange, 1, "", "Extension ops (FE C0-FE FF)", {}},
     {kPartySwap, 3, "PartySwap", "Party swap", kPartySwapSettings, true,

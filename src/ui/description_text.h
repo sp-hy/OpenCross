@@ -25,7 +25,7 @@ struct DescriptionOptions {
 // named by the cmnmes rows as the plates are. Empty for any other element or when no such status is set.
 std::u32string status_chance_line(const data::ElemRec& record, import::LangTables& tables, import::Lang lang);
 
-// `target` (description row 0) with its closing parenthesis group ("Single Ally (Consum.)") replaced by the x1 icon `name` starts with
+// A target text with its closing parenthesis group ("Single Ally (Consum.)") replaced by the x1 icon `name` starts with
 // (α a consumable, γ a trap); unchanged for any other name (β a tech, δ a material, no icon) or a target without such a group.
 std::u32string consum_icon_target(std::u32string target, std::u32string_view name);
 

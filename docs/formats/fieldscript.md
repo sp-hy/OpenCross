@@ -577,6 +577,7 @@ Features (the U of `GET_FEATURE_LEVEL`):
 | 5 | Models from elsewhere on NPCs (FE D0) | 1: MODEL_SOURCE kinds 0..4 |
 | 6 | Button panel (FE D1) | 1: the panel of `rules/menus.md` section 15 |
 | 7 | Randomizer (`mods.md` section 8.1) | 1: chests, enemies, shops, encounters and starting gear from a seed |
+| 8 | Floating text (`rules/battle.md` section 14) | 1: the labels, their places, the Hide*Messages switches and the colours |
 | 9 | Detail panel tweaks (`rules/menus.md` section 19) | 1: the description boxes reflowed and scrolled, StatusChance, ConsumIcon, SmallText |
 
 

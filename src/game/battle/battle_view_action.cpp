@@ -575,6 +575,8 @@ void BattleView::bind_swapped_unit(int unit) {
   visual.status_shown = unit_rec.lo;
   visual.ko_shown = visual.ko_hit = visual.ko_reacted = visual.ko_resolved = visual.death_owed = false;
   visual.zero_hp_actions = 0;
+  std::erase_if(float_labels_, [&](const FloatLabel& label) { return label.unit == unit; });
+  std::erase_if(float_pending_, [&](const PendingLabel& pending) { return pending.unit == unit; });
   visual.flash = visual.flash_prev = 0.0f;
   visual.fade = visual.fade_prev = 1.0f;
   visual.script_pose = 1;
