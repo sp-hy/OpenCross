@@ -1,0 +1,28 @@
+# hid_a01f: a quad of push tiles (flag 0x800, pushed toward -X at 15 units a tick) climbs from the marsh floor at x 2100 to a
+# ledge at x 2380. The walk (5 units a tick) and the push are one move whose push comes from the tile the leader started the tick
+# on, so walking up from the foot steps onto the slope, is carried back on the next tick and steps up again: the leader shakes at
+# the foot and never climbs. Walking down from the ledge slides to the foot.
+# A wait of n ticks takes n + 1 ticks of the route, every other line one.
+0 wait idle
+- load hid_a01f 2
+- wait idle
+- put 2040 3440
+- wait 2
+- key down right
+- wait 19
+- assert near player 2104.57 3440 1
+- assert near player 2095.29 3440 1
+- wait 40
+- key up right
+- wait 4
+- put 2420 3420
+- wait 2
+- key down left
+- wait 12
+- assert near player 2324.96 3420 1
+- wait 2
+- assert near player 2254.47 3420 1
+- wait 40
+- assert near player 1951 3420 3
+- key up left
+- quit

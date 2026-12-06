@@ -167,7 +167,7 @@ The image mirrors the game's working memory; only the stepped fields are non-zer
 
 | image off | size | content |
 |---|---|---|
-| 0x0000..0x000F | 4 x u32 | button config: field, battle, field analog, battle analog. Face words (default `76543210`): nibble f is the physical button that triggers function f; functions and buttons share one order, 0 confirm (Circle), 1 cancel (Cross), 2 key items (Square), 3 menu (Triangle), 4 L1 (= confirm), 5 R1 (= cancel), 6 L2, 7 R2. Analog words (default `3210`): nibbles 0 and 1 are the left and right stick functions (nibble 0 = 1 puts the left stick on the right one), nibble 2 other than 2 swaps the stick clicks (L3 / R3). Read only while Customize > Controller is Custom (options bit 0x100); see `rules/menus.md` section 2 |
+| 0x0000..0x000F | 4 x u32 | button config: field, battle, field analog, battle analog. Face words (default `76543210`): nibble f is the physical button that triggers function f; functions and buttons share one order, 0 confirm (Circle), 1 cancel (Cross), 2 key items (Square), 3 menu (Triangle), 4 L1 (= confirm), 5 R1 (= cancel), 6 L2, 7 R2. Analog words (default `3210`): nibbles 0 and 1 are the left and right stick functions (nibble 0 = 1 puts the left stick on the right one), nibble 2 other than 2 swaps the stick clicks (L3 / R3; on RDE the game never sees the clicks, so it has no effect). Read only while Customize > Controller is Custom (options bit 0x100); see `rules/menus.md` section 2 |
 | 0xAA24 + 0xCC * i | 0xCC | **character record i** (i < 44) |
 | 0xD13C | 384 x u16 | inventory item ids (0 = empty); quantities at 0xD43C (384 x u8) |
 | 0xD5BC | 192 x u16 | element inventory ids; quantities at 0xD73C |

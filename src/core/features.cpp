@@ -5,6 +5,8 @@
 #include <charconv>
 #include <format>
 
+#include "core/song_titles.h"
+
 namespace oc::features {
 
 namespace {
@@ -197,7 +199,7 @@ bool is_record_name(std::string_view name) {
 Manifest parse_manifest(std::string_view text) {
   Manifest out;
   Manifest::Section* current = nullptr;
-  bool in_mod = false, in_rooms = false, in_vars = false, any_section = false;
+  bool in_mod = false, in_rooms = false, in_vars = false, in_jukebox = false, any_section = false;
   const OwnIdSection* in_ids = nullptr;
   int line_no = 0;
   while (!text.empty()) {
@@ -211,18 +213,19 @@ Manifest parse_manifest(std::string_view text) {
       const std::string_view name = trim(line.substr(1, close == std::string_view::npos ? std::string_view::npos : close - 1));
       if (close == std::string_view::npos || name.empty()) {
         out.problems.push_back(std::format("line {}: bad section header", line_no));
-        current = nullptr, in_mod = in_rooms = in_vars = false, in_ids = nullptr;
+        current = nullptr, in_mod = in_rooms = in_vars = in_jukebox = false, in_ids = nullptr;
         continue;
       }
       any_section = true;
       in_mod = same(name, "Mod");
       in_rooms = same(name, "Rooms");
       in_vars = same(name, "Variables");
+      in_jukebox = same(name, "Jukebox");
       in_ids = nullptr;
       for (const OwnIdSection& section : own_id_sections())
         if (same(name, section.section)) in_ids = &section;
       current = nullptr;
-      if (in_mod || in_rooms || in_vars || in_ids) continue;
+      if (in_mod || in_rooms || in_vars || in_jukebox || in_ids) continue;
       const auto it = std::find_if(out.sections.begin(), out.sections.end(), [&](const Manifest::Section& section) { return same(section.name, name); });
       if (it != out.sections.end()) {
         current = &*it;
@@ -310,6 +313,15 @@ Manifest parse_manifest(std::string_view text) {
       } else {
         out.variables.emplace_back(handle, std::string(value));
       }
+      continue;
+    }
+    if (in_jukebox) {
+      if (!jukebox::parse_key(key))
+        out.problems.push_back(std::format("line {}: [Jukebox] '{}' is not Name<number> or Name<number>.<language>", line_no, key));
+      else if (value.empty())
+        out.problems.push_back(std::format("line {}: [Jukebox] {} has no title", line_no, key));
+      else
+        out.jukebox.emplace_back(std::string(key), std::string(value));
       continue;
     }
     if (current) current->values.emplace_back(std::string(key), std::string(value));

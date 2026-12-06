@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <format>
 #include <fstream>
 #include <iterator>
 #include <span>
@@ -206,6 +207,7 @@ bool Config::load(const std::filesystem::path& file) {
   slow_mode = parse_bool(ini.get("Game", "SlowMode"), slow_mode) && !fast_mode;
   auto_save = parse_bool(ini.get("Game", "AutoSave"), auto_save);
   camera_relative = parse_bool(ini.get("Game", "CameraRelative"), camera_relative);
+  pad_shortcuts = parse_bool(ini.get("Game", "PadShortcuts"), pad_shortcuts);
   auto_advance = parse_bool(ini.get("Game", "AutoAdvance"), auto_advance);
   auto_advance_delay = std::clamp(parse_int(ini.get("Game", "AutoAdvanceDelay"), auto_advance_delay), 25, 300);
   grid_presets = parse_bool(ini.get("Game", "GridPresets"), grid_presets);
@@ -243,6 +245,7 @@ bool Config::load(const std::filesystem::path& file) {
     mods.push_back(std::move(mod));
   }
   features = ini.entries("Features");
+  jukebox = ini.entries("Jukebox");
   {
     const std::string legacy_3d = ini.get("Video", "Ps1Res3D");
     bool legacy_on = parse_bool(legacy_3d, false);
@@ -390,7 +393,11 @@ bool Config::load(const std::filesystem::path& file) {
       if (word == kEnemyColourNames[i]) cheats.enemy_colours = static_cast<EnemyColours>(i);
   }
   cheats.gold_percent = std::clamp(parse_int(ini.get("Cheats", "GoldPercent"), cheats.gold_percent), 0, 400);
-  cheats.rare_loot = std::clamp(parse_int(ini.get("Cheats", "RareLoot"), cheats.rare_loot), 1, 10);
+  {
+    // Steps of 0.5 from 1 to 10 (the old whole numbers keep their meaning; 10 is Always).
+    const float stored = parse_float(ini.get("Cheats", "RareLoot"), cheats.rare_loot);
+    if (std::isfinite(stored)) cheats.rare_loot = std::clamp(std::round(stored * 2.0f) / 2.0f, 1.0f, 10.0f);
+  }
   cheats.enemy_hp_percent = std::clamp(parse_int(ini.get("Cheats", "EnemyHpPercent"), cheats.enemy_hp_percent), 25, 400);
   cheats.damage_taken_percent = std::clamp(parse_int(ini.get("Cheats", "DamageTakenPercent"), cheats.damage_taken_percent), 25, 400);
   cheats.damage_dealt_percent = std::clamp(parse_int(ini.get("Cheats", "DamageDealtPercent"), cheats.damage_dealt_percent), 25, 400);
@@ -480,6 +487,7 @@ Ini Config::to_ini() const {
   ini.set("Video", "WideEdgeFade", std::to_string(wide_edge_fade));
   ini.set("Game", "AutoSave", on_off(auto_save));
   ini.set("Game", "CameraRelative", on_off(camera_relative));
+  ini.set("Game", "PadShortcuts", on_off(pad_shortcuts));
   ini.set("Game", "AutoAdvance", on_off(auto_advance));
   ini.set("Game", "AutoAdvanceDelay", std::to_string(auto_advance_delay));
   ini.set("Game", "GridPresets", on_off(grid_presets));
@@ -496,6 +504,7 @@ Ini Config::to_ini() const {
   ini.set("Mods", "DumpEffects", on_off(dump_effects));
   for (const ModSetting& mod : mods) ini.set("Mods", mod.name, std::string(mod.enabled ? "1," : "0,") + mod.load_on);
   for (const auto& [key, value] : features) ini.set("Features", key, value);
+  for (const auto& [key, value] : jukebox) ini.set("Jukebox", key, value);
   ini.set("Video", "Ps1ResGraphics", on_off(ps1_res_graphics));
   ini.set("Video", "Ps1ResUi", on_off(ps1_res_ui));
   ini.set("Video", "RenderScale", fmt_float(render_scale));
@@ -591,7 +600,7 @@ Ini Config::to_ini() const {
   ini.set("Cheats", "MoreSummons", on_off(cheats.more_summons));
   ini.set("Cheats", "EnemyColours", kEnemyColourNames[static_cast<size_t>(cheats.enemy_colours)]);
   ini.set("Cheats", "GoldPercent", std::to_string(cheats.gold_percent));
-  ini.set("Cheats", "RareLoot", std::to_string(cheats.rare_loot));
+  ini.set("Cheats", "RareLoot", std::format("{}", cheats.rare_loot));
   ini.set("Cheats", "EnemyHpPercent", std::to_string(cheats.enemy_hp_percent));
   ini.set("Cheats", "DamageTakenPercent", std::to_string(cheats.damage_taken_percent));
   ini.set("Cheats", "DamageDealtPercent", std::to_string(cheats.damage_dealt_percent));

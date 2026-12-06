@@ -733,6 +733,8 @@ bool Route::run(const Cmd& cmd, const RouteState& st, platform::Input&, RouteOut
       if (!st.room_valid || st.room != args[2]) return bad("expected room " + args[2] + ", in " + st.room);
     } else if (args[1] == "title_hold") {
       if (st.title_hold != (args[2] == "on")) return bad(std::format("the title scene is {}", st.title_hold ? "held" : "not held"));
+    } else if (args[1] == "title_phase") {
+      if (st.title_phase != args[2]) return bad(std::format("the title screen is in phase '{}'", st.title_phase));
     } else if (args[1] == "earned" || args[1] == "unearned") {
       const bool earned = st.earned_achievements && std::find(st.earned_achievements->begin(), st.earned_achievements->end(), args[2]) != st.earned_achievements->end();
       if (earned != (args[1] == "earned")) return bad(std::format("achievement {} is {}", args[2], earned ? "earned" : "not earned"));

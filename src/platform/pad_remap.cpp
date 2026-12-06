@@ -112,10 +112,6 @@ void PadRemap::apply(Input& input, const ButtonMap& map) {
       std::swap(input.pad_axis[SDL_GAMEPAD_AXIS_LEFTX], input.pad_axis[SDL_GAMEPAD_AXIS_RIGHTX]);
       std::swap(input.pad_axis[SDL_GAMEPAD_AXIS_LEFTY], input.pad_axis[SDL_GAMEPAD_AXIS_RIGHTY]);
     }
-    if (((map.aux >> 8) & 0xF) != 2) {
-      std::swap(input.pad_down[SDL_GAMEPAD_BUTTON_LEFT_STICK], input.pad_down[SDL_GAMEPAD_BUTTON_RIGHT_STICK]);
-      std::swap(input.pad_pressed[SDL_GAMEPAD_BUTTON_LEFT_STICK], input.pad_pressed[SDL_GAMEPAD_BUTTON_RIGHT_STICK]);
-    }
   }
   trigger_held_ = trigger_now;
 }

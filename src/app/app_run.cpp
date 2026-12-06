@@ -302,8 +302,9 @@ void App::rde_toggle_keys() {
   levels.encounters_key = input.key_down[SDL_SCANCODE_F3];
   levels.boost_key = input.key_down[SDL_SCANCODE_F4];
   levels.auto_key = input.key_down[SDL_SCANCODE_F5];
-  // The Debug free camera flies on the triggers and stick clicks. A trigger counts as pressed from half way.
-  if (input.pad_connected && !game::free_cam().on()) {
+  // The Debug free camera flies on the triggers and stick clicks; with [Game] PadShortcuts off they switch nothing. A trigger counts
+  // as pressed from half way.
+  if (input.pad_connected && !game::free_cam().on() && config.pad_shortcuts) {
     levels.lt = !menu_camera && !shop_strip && input.pad_axis[SDL_GAMEPAD_AXIS_LEFT_TRIGGER] >= 0.5f;
     levels.rt = !menu_camera && !shop_strip && input.pad_axis[SDL_GAMEPAD_AXIS_RIGHT_TRIGGER] >= 0.5f;
     levels.l3 = input.pad_down[SDL_GAMEPAD_BUTTON_LEFT_STICK];

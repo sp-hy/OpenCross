@@ -160,6 +160,8 @@ struct RouteState {
   bool room_valid = false;
   const std::vector<std::string>* earned_achievements = nullptr;
   bool title_hold = false;
+  // The title screen's phase: "fadein", "prompt" (also while fading to the menu after a press), "menu", "fadeout"; "" = no title.
+  std::string title_phase;
   // Controlled entity position.
   float px = 0, pz = 0;
   int control_yaw = 0;

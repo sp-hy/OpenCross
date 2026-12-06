@@ -1960,6 +1960,8 @@ sys_esc_menu_enabled = 0x01CB3969;  # data: nonzero lets the Esc menu open; when
 sys_menu_chord_last = 0x01CB3A1A;  # data: last frame's Esc-menu input (LT + L3 chord pulse or Esc key); the menu toggles when it falls
 sys_hotkey_last_lt = 0x01CB3A23;  # data: LT bit of the host pad mask last frame, for the menu chord edge
 sys_hotkey_last_l3 = 0x01CB3A22;  # data: L3 bit of the host pad mask last frame, for the menu chord edge and the stick taps
+sys_hotkey_last_r3 = 0x01CB3A21;  # data: R3 bit of the host pad mask last frame, for the stick taps
+sys_hotkey_chord_used = 0x01CB3A20;  # data: set when L3 + R3 fired auto battle, so the later lone release toggles nothing; cleared once both are up
 sys_keyboard_snapshot = 0x01C6D9F8;  # data: 256-byte keyboard state copied every host frame; bit 7 = key down
 sys_field_fast_latch = 0x01CB39B5;  # data: fast mode as the field pad routine latched it this frame; 0 while the field input lock counts down and in room 386
 sys_field_slow_latch = 0x01CB39B4;  # data: slow mode as the field pad routine latched it this frame, with the same exceptions

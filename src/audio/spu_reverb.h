@@ -38,4 +38,28 @@ class SpuReverb {
   u32 pos_ = 0;                                  // 44.1 kHz sample counter (odd samples run the reverb step)
 };
 
+// A reverb unit for a pre-mixed stream at another rate (the remastered music): feed() sends the stream through the unit at 44.1 kHz
+// (linear resampling) and drops its output, so the unit holds what a live SPU's would; tail() then gives the wet output alone on a
+// silent send, at the stream's rate, added to `out` times `gain`, for 4 s after the last feed (as AkaoPlayer runs its unit after the
+// last send; the unit's integer rounding can hold a last LSB for ever). `send` scales the stream into the unit.
+class StreamReverb {
+ public:
+  explicit StreamReverb(u32 rate) : step_(44100.0 / double(rate)) {}
+  // Sets the mode and depth and empties the unit.
+  void reset(int mode, int depth, float send);
+  void clear();
+  void feed(const float* stereo, u32 frames);
+  void tail(float* out, u32 frames, float gain);
+
+ private:
+  SpuReverb unit_;
+  double step_;
+  float send_ = 0;
+  double feed_phase_ = 0;
+  float last_[2] = {};
+  double tail_phase_ = 1.0;
+  int tail_left_ = 0;
+  float wet_prev_[2] = {}, wet_cur_[2] = {};
+};
+
 }  // namespace oc::audio

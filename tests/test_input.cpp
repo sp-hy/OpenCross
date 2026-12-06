@@ -128,10 +128,11 @@ void test_pad_remap() {
   remap.apply(input, triggers);
   CHECK(down(input, SDL_GAMEPAD_BUTTON_SOUTH) && !pressed(input, SDL_GAMEPAD_BUTTON_SOUTH));
 
-  // The aux word swaps the sticks and the stick clicks.
+  // The aux word swaps the sticks; the stick clicks stay (the game never reads them).
   platform::ButtonMap sticks;
   sticks.custom = true;
   platform::map_swap(sticks, 0, 1, true);
+  platform::map_swap(sticks, 2, 3, true);
   input = platform::Input();
   input.pad_axis[SDL_GAMEPAD_AXIS_LEFTX] = 0.5f;
   input.pad_axis[SDL_GAMEPAD_AXIS_RIGHTY] = -0.25f;
@@ -198,6 +199,14 @@ void test_field_key_word() {
     input.pad_pressed[button] = input.pad_down[button] = true;
     field.sample(input, 1);
     CHECK(field.pad_word == bit);
+  }
+  // The stick clicks are RDE's shortcuts only: they never confirm, cancel or run, and stay out of the key word.
+  for (const SDL_GamepadButton button : {SDL_GAMEPAD_BUTTON_LEFT_STICK, SDL_GAMEPAD_BUTTON_RIGHT_STICK}) {
+    game::FieldInput field;
+    platform::Input input = stick(0.0f, 0.0f);
+    input.pad_pressed[button] = input.pad_down[button] = true;
+    const game::FieldInput::Edges edges = field.sample(input, 1);
+    CHECK(!edges.confirm && !edges.cancel && !field.run_held && field.pad_word == 0);
   }
 }
 }  // namespace

@@ -1,8 +1,9 @@
 #pragma once
 // The Customize > Controller: Custom assignment. Eight buttons (Circle, Cross, Square, Triangle, L1, R1, L2, R2: the order of
 // platform::Action Ok .. FastSpeed) each trigger the function whose nibble they sit in: face nibble f = the physical button that
-// triggers function f. The aux word holds the stick swap (nibble 0 = 1 puts the left stick on the right one) and the click swap
-// (nibble 2 other than 2 swaps L3 / R3). Field and menus use the field pair of the save, battle the battle pair.
+// triggers function f. The aux word holds the stick swap (nibble 0 = 1 puts the left stick on the right one); its click swap (nibble 2)
+// is kept but changes nothing, as the game never sees the stick clicks. Field and menus use the field pair of the save, battle the
+// battle pair.
 #include <array>
 
 #include "core/types.h"

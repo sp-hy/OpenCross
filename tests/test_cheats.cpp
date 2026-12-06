@@ -101,6 +101,37 @@ int main() {
     CHECK(wild.load(path));
     CHECK(wild.cheats.gold_percent == 400 && wild.cheats.rare_loot == 1 && wild.cheats.enemy_hp_percent == 25 && wild.cheats.damage_taken_percent == 400 &&
           wild.cheats.damage_dealt_percent == 25);
+    // RareLoot: steps of 0.5 from 1 to 10. The old whole numbers keep their meaning (10 is Always), decimals snap to the nearest step,
+    // anything else keeps the default; a half step is written as a decimal.
+    const auto rare_loot = [&](const char* text) {
+      std::ofstream(path) << "[Cheats]\nRareLoot=" << text << "\n";
+      platform::Config read;
+      CHECK(read.load(path));
+      return read.cheats.rare_loot;
+    };
+    CHECK(rare_loot("3") == 3.0f && rare_loot("10") == 10.0f && rare_loot("2.5") == 2.5f && rare_loot("2.4") == 2.5f && rare_loot("1.2") == 1.0f);
+    CHECK(rare_loot("12") == 10.0f && rare_loot("-3") == 1.0f && rare_loot("x") == 1.0f && rare_loot("nan") == 1.0f);
+    platform::Config half;
+    half.cheats.rare_loot = 7.5f;
+    CHECK(half.save(path));
+    std::stringstream text;
+    text << std::ifstream(path).rdbuf();
+    CHECK(text.str().find("RareLoot=7.5") != std::string::npos);
+    platform::Config half_back;
+    CHECK(half_back.load(path));
+    CHECK(half_back.cheats.rare_loot == 7.5f);
+    std::filesystem::remove(path);
+  }
+
+  // --- [Game] PadShortcuts: on by default (RDE's pad shortcuts), off survives a round trip
+  {
+    platform::Config pad;
+    CHECK(pad.pad_shortcuts);
+    pad.pad_shortcuts = false;
+    CHECK(pad.save(path));
+    platform::Config pad_back;
+    CHECK(pad_back.load(path));
+    CHECK(!pad_back.pad_shortcuts);
     std::filesystem::remove(path);
   }
 

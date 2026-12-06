@@ -229,13 +229,14 @@ inline int progress_cap(const StarRow& row) { return static_cast<short>(row.step
 // x125/100 with the gear bonus, then `percent` / 100 (the Cheats tab's gold multiplier), limited to the gold cap.
 constexpr int kRewardGoldCap = 9999999;
 int gold_reward(int base_total, bool bonus, int percent = 100);
-// Rare-loot multiplier of the Cheats tab: 1 is the game's own chance, kRareLootAlways is the Always loot behaviour.
-constexpr int kRareLootAlways = 10;
-// A chance in percent times the multiplier, at most 100.
-int scaled_rare_chance(int base_percent, int multiplier);
+// Rare-loot multiplier of the Cheats tab, in steps of kRareLootStep: 1 is the game's own chance; the top step, kRareLootAlways, means
+// every drop and every steal is the rare one and steals never miss.
+constexpr float kRareLootStep = 0.5f, kRareLootAlways = 10.0f;
+// A chance in percent times the multiplier (rounded down, a multiplier below 1 counts as 1), at most 100.
+int scaled_rare_chance(int base_percent, float multiplier);
 // Drop roll for one defeated enemy: returns the chosen row slot index (1 rare, 0 common) or -1. The rare band (`drop_base / 20` percent)
 // is multiplied by `rare_multiplier` (at most 100 percent); the common band keeps its own bound.
-int drop_roll(Rng& rng, int drop_base, int rare_multiplier = 1);
+int drop_roll(Rng& rng, int drop_base, float rare_multiplier = 1.0f);
 
 // ---- difficulty (Cheats tab)
 // Percent scalings of the enemies' HP and of the damage taken / dealt; 100 is the game's own value.

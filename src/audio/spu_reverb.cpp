@@ -135,4 +135,58 @@ void SpuReverb::process(int in_l, int in_r, int& out_l, int& out_r) {
   out_r = (out[1] * vrout_) >> 15;
 }
 
+void StreamReverb::reset(int mode, int depth, float send) {
+  unit_.set_mode(mode);
+  unit_.set_depth(depth, depth);
+  send_ = send;
+  clear();
+}
+
+void StreamReverb::clear() {
+  unit_.clear();
+  feed_phase_ = 0;
+  last_[0] = last_[1] = 0;
+  tail_phase_ = 1.0;
+  tail_left_ = 0;
+  wet_prev_[0] = wet_prev_[1] = wet_cur_[0] = wet_cur_[1] = 0;
+}
+
+// Each 44.1 kHz step lies `step_` stream frames apart (less than one): the send is interpolated between the last frame and this one.
+void StreamReverb::feed(const float* stereo, u32 frames) {
+  const double advance = 1.0 / step_;
+  int out_left, out_right;
+  for (u32 i = 0; i < frames; ++i) {
+    const float left = stereo[size_t(i) * 2], right = stereo[size_t(i) * 2 + 1];
+    while (feed_phase_ <= 1.0) {
+      const float frac = float(feed_phase_);
+      const float send_left = (last_[0] + (left - last_[0]) * frac) * send_, send_right = (last_[1] + (right - last_[1]) * frac) * send_;
+      unit_.process(clamp16(int(send_left * 32767.0f)), clamp16(int(send_right * 32767.0f)), out_left, out_right);
+      feed_phase_ += advance;
+    }
+    feed_phase_ -= 1.0;
+    last_[0] = left;
+    last_[1] = right;
+  }
+  if (frames) tail_left_ = 44100 * 4;
+}
+
+void StreamReverb::tail(float* out, u32 frames, float gain) {
+  for (u32 i = 0; i < frames && tail_left_ > 0; ++i) {
+    while (tail_phase_ >= 1.0) {
+      int out_left, out_right;
+      unit_.process(0, 0, out_left, out_right);
+      wet_prev_[0] = wet_cur_[0];
+      wet_prev_[1] = wet_cur_[1];
+      wet_cur_[0] = float(out_left) / 32767.0f;
+      wet_cur_[1] = float(out_right) / 32767.0f;
+      tail_phase_ -= 1.0;
+      --tail_left_;
+    }
+    const float frac = float(tail_phase_);
+    out[size_t(i) * 2] += (wet_prev_[0] + (wet_cur_[0] - wet_prev_[0]) * frac) * gain;
+    out[size_t(i) * 2 + 1] += (wet_prev_[1] + (wet_cur_[1] - wet_prev_[1]) * frac) * gain;
+    tail_phase_ += step_;
+  }
+}
+
 }  // namespace oc::audio

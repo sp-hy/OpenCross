@@ -188,6 +188,18 @@ int main() {
     std::filesystem::remove(out);
     CHECK(reloaded.guide_enabled && reloaded.guide_url == guide.guide_url);
   }
+  // [Jukebox]: the song title lines are kept as written (UTF-8 included) and survive a save and reload.
+  {
+    CHECK(Config{}.jukebox.empty());
+    Config titles = load_text("[Jukebox]\nName6=Home World\nName6.jp=\xE3\x83\x9B\xE3\x83\xBC\xE3\x83\xA0\nBogus=1\n");
+    CHECK(titles.jukebox.size() == 3 && titles.jukebox[0].first == "Name6" && titles.jukebox[0].second == "Home World");
+    const std::filesystem::path out = std::filesystem::temp_directory_path() / "oc_test_config_jukebox.ini";
+    CHECK(titles.save(out));
+    Config reloaded;
+    CHECK(reloaded.load(out));
+    std::filesystem::remove(out);
+    CHECK(reloaded.jukebox == titles.jukebox);
+  }
   // [Multiplayer]: defaults (off, the master server), parse with clamps and unknown words, save, reload.
   {
     const MultiplayerSettings mp_defaults;

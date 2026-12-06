@@ -277,15 +277,17 @@ void MainMenu::Impl::build_page() {
   const OcPageDef& def = shown_def();
   (this->*def.build)();
   screen_title(utf32(S6(def.title)));
+  if (ex_preview) build_portrait_preview();
 }
 
 // Back through the back transition to the list the page was opened from, on this page's entry; to the main list when the OpenCross row
-// opened the page itself.
+// opened the page itself. A portrait preview shown closes with it.
 void MainMenu::Impl::leave_page() {
   const std::vector<OcGroup> groups = oc_groups();
   const bool from_row = !oc_group && groups.size() <= 1;
   back_to_main(kOcRow);
   back_to_oc = !from_row;
+  ex_preview = false;
 }
 
 // ===================================================== Bestiary page

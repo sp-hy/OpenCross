@@ -1,4 +1,5 @@
-# Title: the opening FMV's last frame is held and cross-faded into the title scene (no black gap); Enter fades to black before the menu.
+# Title: the opening FMV's last frame fades over the title scene, which comes back from black under it with its logo and prompt (no
+# black gap); a press while the room is still fading in is ignored; Enter then fades to black before the menu.
 0 wait flow title 300
 - wait movie start 300
 - wait 90
@@ -6,10 +7,14 @@
 - wait movie end 300
 - wait 8
 - screenshot tf_01_crossfade.png      # the held movie frame over the first scene frames
-- wait 150
+- tap confirm                         # the room is still fading in: no press yet
+- wait 40
+- assert title_phase prompt
+- wait 100
 - tap confirm                         # any button: fade to black, then the menu fades in
 - wait 18
 - screenshot tf_02_to_menu.png
 - wait 90
+- assert title_phase menu
 - assert flow title
 - quit

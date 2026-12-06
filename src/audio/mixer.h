@@ -17,6 +17,7 @@
 #include "audio/akao_player.h"
 #include "audio/hca_stream.h"
 #include "audio/song_memory.h"
+#include "audio/spu_reverb.h"
 #include "audio/stream_resampler.h"
 #include "core/types.h"
 
@@ -64,7 +65,8 @@ class Mixer {
   float bus_gain(Bus bus) const { return bus_[size_t(bus)].load(std::memory_order_relaxed); }
 
   // BGM commands (any thread). volume is RDE's 0..127; start_seconds as RDE's play command. `resumable`: the song takes part in the
-  // music resume (set_music_resume).
+  // music resume (set_music_resume). With set_vfs, play() also reads the song's original sequence on the calling thread for the reverb
+  // the stream rings with under the pause hold (its header mode and the depth the sequence has at start_seconds).
   void play(std::shared_ptr<HcaStream> stream, int song_id, int volume127 = 127, double start_seconds = 0.0, bool resumable = false);
   // Original music: AKAO sequence `musicNNN` (+ its instrument bank) rendered by our own sequencer on the BGM bus.
   // `song_id` is the game's music number (mapped to the file through the song table like play()). Reads the files on
@@ -135,9 +137,11 @@ class Mixer {
   void fade(int target_volume127, double seconds);
   void pause();
   void resume();
-  // Pause screen (RDE suspends its sound thread): the music (remastered BGM and the AKAO sequencer), the voice line and the movie
-  // PCM ring with its clock stand still, silent, until hold(false). The SFX engine keeps running so the pause menu's own sounds play
-  // (one-shots run out). Any thread; independent of pause() / resume() (the BGM-only pause).
+  // Pause screen: the music (remastered BGM and the AKAO sequencer), the voice line and the movie PCM ring with its clock stand still,
+  // silent, until hold(false); the sound effects running when the hold begins are suspended where they stand and go on from there
+  // after it, while the sounds started under it (the pause menu's) play. The reverb runs on, so the music's tail (the original music's
+  // SPU reverb, or the remastered stream's own reverb unit) and the suspended effects' tail die away. Any thread; independent of
+  // pause() / resume() (the BGM-only pause).
   void hold(bool on) { hold_.store(on, std::memory_order_release); }
   bool held() const { return hold_.load(std::memory_order_acquire); }
 
@@ -193,11 +197,15 @@ class Mixer {
     std::shared_ptr<const SfxTriggers> triggers;
     // Play / PlayAkao: the song takes part in the music resume.
     bool resumable = false;
+    // Play / Switch to the remastered stream: the reverb mode and depth of the song's original sequence.
+    int rev_mode = 4, rev_depth = 0x3FFF;
   };
   void push(Cmd cmd);
   void apply(const Cmd& cmd);
   // Music resume, audio thread: keeps the place of the song that sounds now (before a stop or another song replaces it).
   void remember_song();
+  // Main thread: the stream reverb's mode and depth for `song_id` at `seconds` (the boot values when it has no original sequence).
+  void stream_reverb_of(int song_id, double seconds, Cmd& cmd);
   // The place the started song was cut at on its source, when the music resume applies to this start (the caller seeks / restores it).
   std::optional<SongPlace> resume_place(const Cmd& cmd, bool akao);
   // The resumed song's fade-in to `gain`.
@@ -242,9 +250,13 @@ class Mixer {
   std::shared_ptr<const InstrumentTable> base_table_;  // wave0000 (shared system bank), loaded on first use
   bool paused_ = false;
   std::atomic<bool> hold_{false};
+  // Audio thread: the hold the SFX player was last suspended / restored for.
+  bool hold_applied_ = false;
   float level_ = 0, level_target_ = 0, level_step_ = 0;  // per-frame linear ramp
   u32 fade_left_ = 0;
   StreamResampler bgm_resampler_;
+  // The remastered stream's reverb unit: fed with the stream while it plays, heard only as its tail under the hold.
+  StreamReverb stream_rev_{kRate};
   std::vector<float> bgm_pcm_;
   std::atomic<int> song_{-1};
   std::atomic<bool> sounding_{false};

@@ -228,6 +228,7 @@ An assert finishes at once; a failing one stops the run (section 4). Passing ass
 | `var <hexid> <value>` | The script variable equals `value`. |
 | `item <hexid> <count>` | The owned count of field-script item id `hexid` (D5 GET_ITEM_COUNT's ranges, in the running room) equals `count`. |
 | `title_hold on\|off` | The title scene is / is not held on black until its logo movie takes over. |
+| `title_phase <fadein\|prompt\|menu\|fadeout>` | The title screen is in that phase (`prompt` includes the fade to the menu after a press); fails when the flow is not at the title. |
 | `earned <name>`, `unearned <name>` | The achievement was / was not earned this run: a Steam API name, or the id of an OpenCross achievement (`rules/oc_achievements.md`; the route's ini sets `[Game] Achievements=1`). Route runs never connect to Steam; the rules still run. |
 | `dialogue open\|closed` | A dialogue is open / closed. |
 | `portrait left\|right\|none` | A dialogue is open and the last field window opened has its face panel on that side (`none`: no face, or a label). |

@@ -533,25 +533,36 @@ void FieldWorld::attach_entity(int ent, int target, int point) {
 // An entity whose walk-mesh attribute word has bit 0x800 is pushed every tick by (rcos(d), -rsin(d)) * A * 12 in
 // 16.16 (A = push strength, set by B5, room default 5: 3.75 units per tick), d = (attr & 0x700) << 1 (8 directions), on top of its
 // own walk; bit 0x1000 halves the move. Not pushed: inactive / free-height entities, followers the follow rules took this tick, and the
-// controlled entity while the input lock is set. The move goes through the walk-mesh collision like any other.
-void FieldWorld::step_push() {
+// controlled entity while the input lock is set. The move goes through the walk-mesh collision like any other; the controlled entity
+// takes it with its pad step instead on a tick with a pad heading (step_player).
+bool FieldWorld::terrain_push(int i, Actor::TerrainPush& push) const {
   const WalkMesh& walk = view_.walk();
-  if (walk.empty() || push_strength_ == 0) return;
-  const int player = player_entity();
+  if (walk.empty() || push_strength_ == 0) return false;
+  const Ent& ent_state = ents_[static_cast<size_t>(i)];
+  const int tri = ent_state.actor.triangle();
+  if (tri < 0 || !ent_state.placed) return false;
+  const u32 attr = walk.flags(tri);
+  if (!(attr & 0x800u)) return false;
+  const script::Entity& script_ent = vm_.entity(i);
+  if ((script_ent.flags38 & 0x50u) || (script_ent.flags270 & script::flag270::kTrailWalk) || ent_state.followed) return false;
+  if (i == player_entity() && (vm_.global_flags() & script::gflag::kInputLock)) return false;
+  const int angle = static_cast<int>((attr & 0x700u) << 1);
+  const float direction = static_cast<float>(angle) * (2.0f * 3.14159265358979323846f / 4096.0f);
+  float strength = static_cast<float>(push_strength_) * 12.0f * 4096.0f / 65536.0f;
+  if (attr & 0x1000u) strength *= 0.5f;
+  push.dx = std::cos(direction) * strength;
+  push.dz = -std::sin(direction) * strength;
+  push.heading = (angle + 0x800) & 0xFFF;
+  return true;
+}
+
+void FieldWorld::step_push() {
   for (int i = 0; i < static_cast<int>(ents_.size()); ++i) {
-    Ent& ent_state = ents_[static_cast<size_t>(i)];
-    const int tri = ent_state.actor.triangle();
-    if (tri < 0 || !ent_state.placed) continue;
-    const u32 attr = walk.flags(tri);
-    if (!(attr & 0x800u)) continue;
-    const script::Entity& script_ent = vm_.entity(i);
-    if ((script_ent.flags38 & 0x50u) || (script_ent.flags270 & script::flag270::kTrailWalk) || ent_state.followed) continue;
-    if (i == player && (vm_.global_flags() & script::gflag::kInputLock)) continue;
-    const float direction = static_cast<float>((attr & 0x700u) << 1) * (2.0f * 3.14159265358979323846f / 4096.0f);
-    float strength = static_cast<float>(push_strength_) * 12.0f * 4096.0f / 65536.0f;
-    if (attr & 0x1000u) strength *= 0.5f;
-    ent_state.actor.move_on_mesh(walk, std::cos(direction) * strength, -std::sin(direction) * strength);
+    Actor::TerrainPush push;
+    if (i == pad_pushed_ || !terrain_push(i, push)) continue;
+    ents_[static_cast<size_t>(i)].actor.move_on_mesh(view_.walk(), push.dx, push.dz);
   }
+  pad_pushed_ = -1;
 }
 
 // Per frame, for attached entities: the parent model's attach point gives the offset J and its joint's world matrix (R, T); the

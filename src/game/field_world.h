@@ -1623,6 +1623,8 @@ class FieldWorld final : public script::FieldHost {
   void check_attach_drift() const;
   // walk-flag 0x800 terrain push, strength set by B5
   void step_push();
+  // the push entity i takes this tick, false when it takes none
+  bool terrain_push(int i, Actor::TerrainPush& push) const;
   // anim-sequence op 1D followers
   void step_bone_emitters();
   // C5 / C8 / FE 43 records
@@ -1638,6 +1640,8 @@ class FieldWorld final : public script::FieldHost {
   static int model_byte_in(const save::SaveSlot& slot, int char_id);
   // B5; room init 5
   int push_strength_ = 5;
+  // the controlled entity when its pad step of this tick settled its terrain push (step_push skips it)
+  int pad_pushed_ = -1;
   // FE 02: transition of the next room change; 0 after use
   int exit_kind_ = 0;
   // kind of the running room transition (0 black: subtract, 2 white: add)

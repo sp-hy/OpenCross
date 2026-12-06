@@ -534,15 +534,15 @@ A versus battle (`docs/rules/versus.md`) does not start while one of `OC_BATTLE_
 | Esc | `app_run.cpp` | Opens or closes the settings window (not during a route or replay). |
 | Pad Start, held 500 ms | `app_run.cpp` | Opens the settings window (a Start press while it is open closes it); a shorter tap opens the pause screen on release. |
 | Pad LB / RB (settings window open) | `imgui_layer.cpp`, `imgui_nav.cpp` | Previous / next settings tab (wrapping), on the release of a lone bumper; the cursor goes to the tab's first control. Not while a slider is held or a list is open; LB + RB together switch nothing. |
-| Pad LT + L3 | `app_run.cpp`, `cheats.cpp` | Opens or closes the settings window one frame after the chord closes (RDE's "ESC Menu"); as on RDE the LT press also toggles slow speed and the L3 release No Encounters. |
+| Pad LT + L3 | `app_run.cpp`, `cheats.cpp` | Opens or closes the settings window one frame after the chord closes (RDE's "ESC Menu"); as on RDE the LT press also toggles slow speed and the L3 release No Encounters (not with `[Game] PadShortcuts` off, which keeps the chord itself). |
 | Space | `keymap.h`, `app_sim.cpp` | Start (the pause screen), on the press. |
 | K, pad Back | `keymap.h`, `app_run.cpp` | Select (change the lead character); held in battle, hides the overlays during a cast. |
 | T | `keymap.h`, `app_multiplayer.cpp` | Opens the multiplayer chat's input line (only while connected or connecting, not with the settings window open or during a route or replay). While it is open the game gets no keys: Tab switches Room / Global (from a private target, back to them), Enter sends and closes, Esc clears a private target, else closes. |
 | Y / N (pad: d-pad + confirm, cancel declines) | `app_multiplayer.cpp` | Accept / Decline the incoming battle challenge (the pad's d-pad picks the button, Decline at first, so a stray confirm press declines), only while its popup shows (not while the chat is typed in or the settings window is open); the game does not get them then. Esc first closes an open player menu. |
-| F1 / F2 | `app_run.cpp`, `cheats.cpp` | Toggle slow / fast speed on the press (the two exclude each other; pad LT / RT, also while the settings window is open); not during a route or replay, and ignored on the speed-locked map. Saved to the config. |
-| F3 | `app_run.cpp`, `cheats.cpp` | Toggles No Encounters on the press (pad L3 tap); saved. |
-| F4 | `app_run.cpp`, `cheats.cpp` | Toggles Battle Boost on the press (pad R3 tap); saved. |
-| F5 | `app_run.cpp`, `cheats.cpp` | Toggles Auto-battle on the press (pad L3 + R3); saved. |
+| F1 / F2 | `app_run.cpp`, `cheats.cpp` | Toggle slow / fast speed on the press (the two exclude each other; pad LT / RT, also while the settings window is open; the pad's triggers and stick clicks below only while `[Game] PadShortcuts` is on); not during a route or replay, and ignored on the speed-locked map. Saved to the config. |
+| F3 | `app_run.cpp`, `cheats.cpp` | Toggles No Encounters on the press (pad L3 tap); session-only. |
+| F4 | `app_run.cpp`, `cheats.cpp` | Toggles Battle Boost on the press (pad R3 tap); session-only. |
+| F5 | `app_run.cpp`, `cheats.cpp` | Toggles Auto-battle on the press (pad L3 + R3); session-only. |
 | F6 | `app_run.cpp` | Cycles art mode SD, HD, Modded, then SD; saved to the config. Does nothing when playing from the PS1 discs. |
 | F7 | `app_run.cpp` | Toggles widescreen; saved (not during a route or replay). |
 | F8 | `app_run.cpp` | Toggles the Debug tab. |

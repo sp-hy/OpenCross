@@ -221,7 +221,7 @@ void AkaoPlayer::fade_sfx_volume(u32 mask, int frames, int volume127) {
 void AkaoPlayer::tick_60hz() {
   ++random_index_;
   for (auto& channel : ch_) {
-    if (!channel.active || channel.music || channel.vol_fade_left <= 0) continue;
+    if (!channel.active || channel.music || channel.suspended || channel.vol_fade_left <= 0) continue;
     --channel.vol_fade_left;
     const int volume = std::clamp((channel.vol_mod << 8 | channel.vol_mod_frac) + channel.vol_fade_step, 0, 0x7FFF);
     channel.vol_mod = volume >> 8;
@@ -270,6 +270,18 @@ void AkaoPlayer::upload_ram(std::shared_ptr<const std::vector<u8>> ram) {
     voice.ram = ram;
   }
   ram_ = std::move(ram);
+}
+
+void AkaoPlayer::suspend_sfx() {
+  for (auto& channel : ch_)
+    if (channel.active && !channel.music) channel.suspended = true;
+  for (auto& voice : voice_)
+    if (voice.active) voice.suspended = true;
+}
+
+void AkaoPlayer::restore_sfx() {
+  for (auto& channel : ch_) channel.suspended = false;
+  for (auto& voice : voice_) voice.suspended = false;
 }
 
 void AkaoPlayer::stop() {
@@ -377,11 +389,11 @@ bool AkaoPlayer::steal_sfx_channel() {
   int max_age = 0;
   for (int k = 0; k < kSfxChannels; ++k) {
     const Channel& channel = ch_[size_t(k)];
-    if ((before >> k & 1) && (channel.mask & kPs1MaskBits) == 0 && channel.age > max_age) max_age = channel.age;
+    if ((before >> k & 1) && !channel.suspended && (channel.mask & kPs1MaskBits) == 0 && channel.age > max_age) max_age = channel.age;
   }
   for (int k = 0; k < kSfxChannels; ++k) {
     Channel& channel = ch_[size_t(k)];
-    if (!(before >> k & 1) || (channel.mask & kPs1MaskBits) != 0 || channel.age != max_age) continue;
+    if (!(before >> k & 1) || channel.suspended || (channel.mask & kPs1MaskBits) != 0 || channel.age != max_age) continue;
     if (channel.protect) {
       channel.stop_at_loop = true;
     } else {
@@ -1336,7 +1348,7 @@ void AkaoPlayer::step_slides(Channel& channel) {
 void AkaoPlayer::tick_all() {
   ++ticks_;
   for (auto& channel : ch_)
-    if (channel.active) tick_channel(channel);
+    if (channel.active && !channel.suspended) tick_channel(channel);
   // The tempo and reverb depth slides step once per tick, after every channel.
   if (tempo_slide_left) {
     --tempo_slide_left;
@@ -1423,6 +1435,15 @@ void AkaoPlayer::update_channel(Channel& channel, int) {
 // carry out of bit 11 shifts the next decoded sample in. An end block without the repeat flag silences the voice.
 void AkaoPlayer::render_spu(float* out, u32 frames) {
   std::fill(out, out + size_t(frames) * 2, 0.0f);
+  if (frozen_) {
+    for (u32 i = 0; i < frames && rev_tail_ > 0; ++i, --rev_tail_) {
+      int out_left, out_right;
+      rev_.process(0, 0, out_left, out_right);
+      out[i * 2] = float(out_left) * (1.0f / 16384.0f);
+      out[i * 2 + 1] = float(out_right) * (1.0f / 16384.0f);
+    }
+    return;
+  }
   u32 done = 0;
   // 183.75 SPU samples per 240 Hz update.
   const double per_update = kHwRate / kUpdateHz;
@@ -1444,6 +1465,7 @@ void AkaoPlayer::render_spu(float* out, u32 frames) {
           }
       for (int i = 0; i < kMaxChannels; ++i) {
         Channel& channel = ch_[size_t(i)];
+        if (channel.suspended) continue;
         if (channel.active && channel.voice_update) update_lfo(channel);
         update_channel(channel, i);
       }
@@ -1456,7 +1478,7 @@ void AkaoPlayer::render_spu(float* out, u32 frames) {
     noise_buf_.resize(chunk);
     for (u32 i = 0; i < chunk; ++i) noise_buf_[i] = noise_step();
     for (auto& voice : voice_) {
-      if (!voice.active) continue;
+      if (!voice.active || voice.suspended) continue;
       const std::vector<s16>& pcm = voice.smp->pcm;
       const u32 base_step = u32(std::min(voice.reg, 0x4000));
       std::vector<s16>& my_out = vout_[size_t(&voice - voice_.data())];
@@ -1551,7 +1573,7 @@ void AkaoPlayer::render(float* out, u32 frames) {
   }
   if (master_ != 1.0f)
     for (u32 i = 0; i < frames * 2; ++i) out[i] *= master_;
-  rendered_ += frames;
+  if (!frozen_) rendered_ += frames;
 }
 
 // ---------------------------------------------------------------------------------------------------- live source switch

@@ -971,13 +971,13 @@ void Actor::pick_clip(bool moving, bool run) {
   if (want >= 0 && want != submitted_ && !defer_stand) submit(want);
 }
 
-void Actor::tick(const WalkMesh& walk, int heading, bool run) {
+void Actor::tick(const WalkMesh& walk, int heading, bool run, const TerrainPush* push) {
   prev_ = cur_;
-  run = pad_step(walk, heading, run);
+  run = pad_step(walk, heading, run, push);
   step_visual(heading != kNoHeading, run);
 }
 
-bool Actor::pad_step(const WalkMesh& walk, int heading, bool run) {
+bool Actor::pad_step(const WalkMesh& walk, int heading, bool run, const TerrainPush* push) {
   pad_step_[0] = pad_step_[1] = 0.0f;
   // No running on stairs / ladders / slide tiles.
   if ((tile_flags_ & 0xC800u) && !force_run) run = false;
@@ -987,12 +987,20 @@ bool Actor::pad_step(const WalkMesh& walk, int heading, bool run) {
     float step = static_cast<float>(run ? speed * 2 + (speed >> 1) : speed) / 16.0f;
     if (tile_flags_ & 0x1000u) step *= 0.5f;
     // Screen-correct with the script yaw.
-    const float dx = -std::cos(heading_rad) * step, dz = std::sin(heading_rad) * step;
+    float dx = -std::cos(heading_rad) * step, dz = std::sin(heading_rad) * step;
+    if (push) {
+      dx += push->dx;
+      dz += push->dz;
+    }
     pad_step_[0] = dx;
     pad_step_[1] = dz;
     if (noclip) {
       // Cheats: no wall, no edge; y follows the mesh while a triangle is under the actor.
       set_position(walk, cur_.x + dx, cur_.z + dz, false);
+      facing_ = heading & 0xFFF;
+    } else if (push) {
+      // On a push tile the actor faces the pad heading whatever the slide does.
+      slope_step(walk, dx, dz, push->heading);
       facing_ = heading & 0xFFF;
     } else if (!slope_step(walk, dx, dz)) {
       facing_ = heading & 0xFFF;

@@ -552,8 +552,13 @@ void FieldWorld::step_player() {
   // the path of normal speed; the clip is picked after the second and plays two steps. step_followers gives the followers their second
   // pass from the spot between the two.
   const bool twice = platform::cheats().run_speed && heading != kNoHeading;
-  if (twice) pe.actor.pad_step(view_.walk(), heading, run);
-  else pe.actor.tick(view_.walk(), heading, run);
+  // With a pad heading the walk and the push of the tick are one move, the push taken from the tile the leader stands on before
+  // it: a step onto a push tile is not pushed back on the same tick. step_push leaves the leader alone that tick.
+  Actor::TerrainPush push;
+  const bool pushed = heading != kNoHeading && !pe.actor.noclip && terrain_push(player, push);
+  if (heading != kNoHeading && !pe.actor.noclip) pad_pushed_ = player;
+  if (twice) pe.actor.pad_step(view_.walk(), heading, run, pushed ? &push : nullptr);
+  else pe.actor.tick(view_.walk(), heading, run, pushed ? &push : nullptr);
   pe.motion.walking = false;
   if (heading != kNoHeading) {
     const ActorPose& next = pe.actor.current();

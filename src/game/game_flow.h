@@ -187,6 +187,9 @@ class GameFlow {
   // The title room's logo FMV is over (or skipped): the title screen may now read buttons / open the menu.
   void set_title_logo_ready(bool on) { logo_ready_ = on; }
   bool title_logo_ready() const { return logo_ready_; }
+  // The title room's screen fade is not back at the picture (black or fading in after the logo FMV): the prompt reads no button, as
+  // the room's script drops every press until its reveal is over.
+  void set_title_scene_fading(bool on) { scene_fading_ = on; }
   static bool any_button(const platform::Input& in);
   // The title room's 3D scene is drawn / run only for the title screen itself; the Continue slot list (SlotSelect) replaces it with the static
   // title-menu picture (bg 0xB9..0xBB, the same bg0 / bg1 the menu phase shows).
@@ -333,7 +336,7 @@ class GameFlow {
   int title_song_ = -1;
   bool ready_ = false;
   float wide_cols_ = 0.0f;
-  bool scene_enabled_ = false, scene_request_ = false, logo_ready_ = true;
+  bool scene_enabled_ = false, scene_request_ = false, logo_ready_ = true, scene_fading_ = false;
   bool rename_active_ = false, rename_finished_ = false;
   // begin_rename(.., guide): the user guide pages are up before the name entry.
   bool rename_guide_ = false;

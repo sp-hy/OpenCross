@@ -600,6 +600,7 @@ void App::advance(const platform::Input& raw, double dt, int ticks) {
     scene_battle();
     if (world.room_name() == game::kTitleRoom) {
       const auto ph = flow.title().phase();
+      flow.set_title_scene_fading(world.fade_level() > 0.0f);
       apply_flow_action(flow.update(in, static_cast<float>(dt)));
       // Cancel brought the prompt back from the menu: the room's song starts again; the scene keeps running.
       if (ph == ui::TitleScreen::Phase::Menu && flow.title().phase() == ui::TitleScreen::Phase::Prompt) world.restart_song();

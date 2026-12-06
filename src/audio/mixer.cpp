@@ -16,6 +16,13 @@
 #include "vfs/vfs.h"
 
 namespace oc::audio {
+namespace {
+
+// The remastered stream's level into its reverb unit: its tail under the pause hold then stands to the music before it as the original
+// music's SPU reverb does.
+constexpr float kStreamReverbSend = 1.0f;
+
+}  // namespace
 
 Mixer::Mixer() {
   for (auto& bus : bus_) bus.store(1.0f);
@@ -123,7 +130,22 @@ void Mixer::push(Cmd cmd) {
 void Mixer::play(std::shared_ptr<HcaStream> stream, int song_id, int volume127, double start_seconds, bool resumable) {
   Cmd cmd{Cmd::Play, std::move(stream), song_id, std::clamp(volume127, 0, 127), start_seconds};
   cmd.resumable = resumable;
+  if (cmd.stream) stream_reverb_of(song_id, start_seconds, cmd);
   push(std::move(cmd));
+}
+
+// The song's sequence runs silently (sequencer only) to the stream's position, which leaves its FE 02 / FE 03 depth there.
+void Mixer::stream_reverb_of(int song_id, double seconds, Cmd& cmd) {
+  if (!vfs_) return;
+  const BgmEntry* entry = bgm_entry(song_id);
+  if (!base_table_) base_table_ = load_akao_base_table(*vfs_);
+  const auto music = load_akao_music(*vfs_, entry ? entry->file_no : song_id, base_table_);
+  if (!music) return;
+  AkaoPlayer player(kRate, false);
+  player.load_music(music->seq, music->table);
+  player.seek_music(seconds, 0.0);
+  cmd.rev_mode = music->seq->reverb_mode;
+  cmd.rev_depth = player.reverb_depth();
 }
 void Mixer::stop() { push({Cmd::Stop, nullptr, -1, 0, 0}); }
 void Mixer::fade(int target_volume127, double seconds) { push({Cmd::Fade, nullptr, -1, std::clamp(target_volume127, 0, 127), seconds}); }
@@ -207,6 +229,7 @@ bool Mixer::switch_bgm_source(bool remastered, int song) {
     cmd.seconds = target_secs + build_secs;
     stream->seek(u32(stream_position(cmd.seconds, to) * stream->sample_rate()));
     cmd.stream = std::move(stream);
+    stream_reverb_of(song, cmd.seconds, cmd);
   } else {
     auto player = make_player(*akao_music);
     player->seek_music(target_secs);
@@ -320,6 +343,7 @@ void Mixer::apply(const Cmd& cmd) {
         }
         bgm_->seek(u32(start * bgm_->sample_rate()));
         bgm_resampler_.reset(bgm_->sample_rate(), kRate);
+        stream_rev_.reset(cmd.rev_mode, cmd.rev_depth, kStreamReverbSend);
         bgm_base_ = song_seconds;
         bgm_frames_ = 0;
         bgm_akao_.store(false);
@@ -361,6 +385,7 @@ void Mixer::apply(const Cmd& cmd) {
       break;
     case Cmd::Stop:
       remember_song();
+      stream_rev_.clear();
       bgm_.reset();
       akao_.reset();
       song_.store(-1);
@@ -404,9 +429,11 @@ void Mixer::apply(const Cmd& cmd) {
       if (!cmd.stream && !cmd.akao) break;
       bgm_.reset();
       akao_.reset();
+      stream_rev_.clear();
       if (cmd.stream) {
         bgm_ = cmd.stream;
         bgm_resampler_.reset(bgm_->sample_rate(), kRate);
+        stream_rev_.reset(cmd.rev_mode, cmd.rev_depth, kStreamReverbSend);
         bgm_base_ = cmd.seconds;
         bgm_frames_ = 0;
       } else {
@@ -491,7 +518,10 @@ void Mixer::fade_in_resumed(float gain) {
 }
 
 // The command queue is drained under a try-lock: the audio thread never blocks, commands it cannot take apply next callback. While
-// held (pause screen) the music, voice and movie stand still and only the SFX engine runs. The SFX engine shares the PS1's single
+// held (pause screen) the music, voice and movie stand still; the sound effects that ran when the hold began are suspended and those
+// started under it (the pause screen's own) play; the reverb units run on, so the music's and the suspended effects' reverb die away
+// while their voices are silent: the original music's SPU reverb, or the remastered stream's own unit, fed with the stream while it
+// plays and heard only under the hold. The SFX engine shares the PS1's single
 // reverb unit with the music: it takes the AKAO song's mode / depth when the original music plays, otherwise the boot values
 // (mode 4, depth 0x3FFF), which is what RDE runs since its PS1 sequencer never loads a song.
 void Mixer::render(float* out, u32 frames) {
@@ -536,6 +566,7 @@ void Mixer::render(float* out, u32 frames) {
       u32 want = std::min<u32>(frames - done, 1024);
       bgm_pcm_.resize(size_t(want) * 2);
       u32 got = bgm_resampler_.read(*bgm_, bgm_pcm_.data(), want);
+      stream_rev_.feed(bgm_pcm_.data(), got);
       for (u32 i = 0; i < got; ++i) {
         step_fade();
         const float gain = level_ * bus_level;
@@ -553,18 +584,28 @@ void Mixer::render(float* out, u32 frames) {
       bgm_pos_secs_.store(double(bgm_->position()) / double(bgm_->sample_rate()), std::memory_order_relaxed);
       bgm_secs_.store(bgm_base_ + double(bgm_frames_) / double(kRate), std::memory_order_relaxed);
     }
+  } else if (bgm_ && !paused_) {
+    stream_rev_.tail(out, frames, level_ * master * bus_gain(Bus::Bgm));
   }
   const bool mono = mono_.load(std::memory_order_relaxed);
   if (akao_) akao_->set_mono(mono);
   if (sfx_player_) sfx_player_->set_mono(mono);
-  if (akao_ && !paused_ && !hold) {
+  if (hold != hold_applied_) {
+    if (sfx_player_) {
+      if (hold) sfx_player_->suspend_sfx();
+      else sfx_player_->restore_sfx();
+    }
+    hold_applied_ = hold;
+  }
+  if (akao_ && !paused_) {
     const float bus_level = master * bus_gain(Bus::Bgm);
     fscratch_.resize(size_t(frames) * 2);
+    akao_->set_frozen(hold);
     akao_->render(fscratch_.data(), frames);
-    play_sfx_requests();
+    if (!hold) play_sfx_requests();
     bgm_secs_.store(akao_->seconds(), std::memory_order_relaxed);
     for (u32 i = 0; i < frames; ++i) {
-      step_fade();
+      if (!hold) step_fade();
       const float gain = level_ * bus_level;
       out[size_t(i) * 2] += fscratch_[size_t(i) * 2] * gain;
       out[size_t(i) * 2 + 1] += fscratch_[size_t(i) * 2 + 1] * gain;

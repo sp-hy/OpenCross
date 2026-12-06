@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <cmath>
 #include <cstdlib>
 #include <format>
 #include <limits>
@@ -788,8 +789,10 @@ u64 Battle::state_hash() const {
   // The summon bypasses enter the hash only while one is set.
   if (cheats_.summon_any_ring || cheats_.summon_repeat) hash.add(static_cast<u64>(cheats_.summon_any_ring ? 1 : 0) | (cheats_.summon_repeat ? 2 : 0));
   // The boosts and the difficulty enter the hash only while one is set.
-  if (cheats_.gold_percent != 100 || cheats_.rare_loot != 1 || cheats_.hp_percent != 100 || cheats_.taken_percent != 100 || cheats_.dealt_percent != 100)
-    for (const int value : {cheats_.gold_percent, cheats_.rare_loot, cheats_.hp_percent, cheats_.taken_percent, cheats_.dealt_percent, static_cast<int>(cheats_.difficulty_bosses_only)})
+  // The rare-loot multiplier enters as its count of half steps.
+  const int rare_halves = static_cast<int>(std::lround(cheats_.rare_loot * 2.0f));
+  if (cheats_.gold_percent != 100 || rare_halves != 2 || cheats_.hp_percent != 100 || cheats_.taken_percent != 100 || cheats_.dealt_percent != 100)
+    for (const int value : {cheats_.gold_percent, rare_halves, cheats_.hp_percent, cheats_.taken_percent, cheats_.dealt_percent, static_cast<int>(cheats_.difficulty_bosses_only)})
       hash.add(static_cast<u64>(value));
   hash.add(static_cast<u64>(rewards_.gold));
   for (const std::vector<u16>* words : {&rewards_.drops, &rewards_.stolen, &rewards_.trapped}) {
@@ -2388,15 +2391,16 @@ void Battle::do_element(int actor, int element_id, int row, int target, bool pus
         say(std::format("{} uses {} on {}: nothing to steal", caster.name, nm, target_unit.name));
         break;
       }
-      const bool roll_failed = !(loot_always() && caster.pc) && rng_.rnd(0, 100) >= chance;
+      const bool roll_failed = !(steal_never_misses() && caster.pc) && rng_.rnd(0, 100) >= chance;
       if (force_hit_ >= 0 ? force_hit_ == 0 : roll_failed) {
         say(std::format("{} uses {} on {}: the steal fails (chance {})", caster.name, nm, target_unit.name, chance));
         steal_msg = 2;
         break;
       }
       const bool rare_roll = rng_.rnd(0, 99) < rare;
-      // Cheats: always loot -> the rare word.
-      const int pick = (rare_roll || (loot_always() && caster.pc &&drops[drop_index].slot[3] != 0)) ? 3 : 2;
+      int pick = rare_roll ? 3 : 2;
+      // Cheats: the rare-loot multiplier's top step takes the rare word when there is one.
+      if (rare_loot_always() && caster.pc) pick = drops[drop_index].slot[3] != 0 ? 3 : 2;
       const u16 word = drops[drop_index].slot[static_cast<size_t>(pick)];
       target_unit.stolen = true;
       code_override = 0;
@@ -3465,9 +3469,9 @@ void Battle::compute_rewards() {
     }
     int slot = drop_roll(rng_, unit.drop_base, cheats_.rare_loot);
     const size_t drop_index = static_cast<size_t>(unit.drop_row & 0x3FFF);
-    // Cheats: always loot - the rare drop (row slot 1), else the common one (slot 0).
+    // Cheats: the rare-loot multiplier's top step - the rare drop (row slot 1), else the common one (slot 0).
     const std::vector<data::DropRow>& drops = drop_table();
-    if (loot_always() && drop_index < drops.size()) slot = drops[drop_index].slot[1] ? 1 : 0;
+    if (rare_loot_always() && drop_index < drops.size()) slot = drops[drop_index].slot[1] ? 1 : 0;
     if (slot >= 0 && drop_index < drops.size()) {
       const u16 drop = drops[drop_index].slot[static_cast<size_t>(slot)];
       if (drop) {

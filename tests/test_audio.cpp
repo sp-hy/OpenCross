@@ -436,6 +436,119 @@ void test_akao_mixer() {
   CHECK(!mixer.sfx_active(0x10000));
 }
 
+// Pause hold: a looping field sound with reverb (C2) that runs when the hold begins is suspended, not ended: its dry signal stops at
+// once, its reverb dies away to silence, a menu sound started under the hold plays, and after the hold the loop sounds again. The original
+// music's player, frozen, gives only its reverb tail, its song clock and sequencer stand still, and it plays on when thawed.
+void test_pause_hold() {
+  auto bank = audio::parse_bank(tiny_bank());
+  auto table = std::make_shared<audio::InstrumentTable>();
+  table->overlay(bank);
+  auto energy = [](const std::vector<float>& out, size_t from, size_t to) {
+    double sum = 0;
+    for (size_t i = from * 2; i < to * 2; ++i) sum += double(out[i]) * out[i];
+    return sum;
+  };
+  audio::SfxProgram ambient;
+  ambient.code = std::make_shared<audio::AkaoCode>();
+  const_cast<audio::AkaoCode&>(*ambient.code).data = {0xA1, 0x00, 0xA5, 0x05, 0xA8, 0x7F, 0xC2, 0xC8, 0x03, 0xCA};
+  ambient.count = 1;
+  ambient.table = table;
+  ambient.mask = 0x8000;
+  audio::SfxProgram menu = ambient;
+  menu.code = std::make_shared<audio::AkaoCode>();
+  const_cast<audio::AkaoCode&>(*menu.code).data = {0xA1, 0x00, 0xA5, 0x05, 0xA8, 0x7F, 0x03, 0xA0};
+  menu.mask = 0x40;
+  audio::Mixer mixer;
+  mixer.play_sfx(ambient);
+  std::vector<float> out(48000 * 2);
+  mixer.render(out.data(), 24000);
+  const double running = energy(out, 12000, 24000);
+  CHECK(running > 0.0);
+  mixer.hold(true);
+  mixer.render(out.data(), 48000);
+  const double tail_early = energy(out, 0, 4800), tail_late = energy(out, 24000, 28800);
+  CHECK(tail_early > 0.0 && tail_early < running * 0.4 && tail_late < tail_early * 0.5);
+  CHECK(mixer.sfx_active(0x8000));
+  for (int second = 0; second < 4; ++second) mixer.render(out.data(), 48000);
+  CHECK(energy(out, 0, 48000) == 0.0);
+  mixer.play_sfx(menu);
+  mixer.render(out.data(), 12000);
+  CHECK(energy(out, 0, 12000) > 0.0);
+  mixer.render(out.data(), 48000);
+  mixer.hold(false);
+  mixer.render(out.data(), 24000);
+  CHECK(energy(out, 12000, 24000) > running * 0.5);
+
+  auto music = std::make_shared<audio::AkaoCode>();
+  music->data = {0xFE, 0x00, 0x00, 0x80, 0xA1, 0x00, 0xA5, 0x05, 0xA8, 0x7F, 0xC2, 0xC8, 0x03, 0xCA};
+  audio::AkaoPlayer player(44100);
+  player.set_reverb(4, 0x3FFF);
+  player.start_program(music, 0, table);
+  player.render(out.data(), 22050);
+  const double playing = energy(out, 11025, 22050);
+  const double clock = player.seconds();
+  const u32 ticks = player.ticks();
+  player.set_frozen(true);
+  player.render(out.data(), 44100);
+  CHECK(energy(out, 0, 4410) > 0.0 && energy(out, 0, 4410) < playing * 0.4 && energy(out, 22050, 26460) < energy(out, 0, 4410) * 0.5);
+  for (int second = 0; second < 4; ++second) player.render(out.data(), 44100);
+  CHECK(energy(out, 0, 44100) == 0.0 && player.seconds() == clock && player.ticks() == ticks && player.active_channels() == 1);
+  player.set_frozen(false);
+  player.render(out.data(), 22050);
+  CHECK(energy(out, 11025, 22050) > playing * 0.5 && player.ticks() > ticks);
+}
+
+// Pause hold on the remastered stream: the stream's own reverb unit, fed while the stream plays, rings on alone under the hold (a tail
+// below the music, decaying to silence); a stop empties it, so a stream held before it has played gives no tail.
+void test_stream_pause_tail() {
+  constexpr u32 kFrames = 48000 * 3;
+  Bytes bytes = synthetic_sab();
+  const size_t entry = 0x100 + 3 * 0x20 + 0x20;
+  bytes[entry + 4] = 2;
+  bytes[entry + 5] = audio::kSabCodecPcm16;
+  put32(bytes, entry + 8, audio::Mixer::kRate);
+  put32(bytes, entry + 0x0C, 0);
+  put32(bytes, entry + 0x10, 0);
+  put32(bytes, entry + 0x14, 0);
+  put32(bytes, entry + 0x18, kFrames * 4);
+  bytes.resize(entry + 0x20 + size_t(kFrames) * 4);
+  for (u32 i = 0; i < kFrames; ++i) {
+    const s16 value = s16(std::lround(16000.0 * std::sin(2.0 * 3.141592653589793 * 440.0 * i / audio::Mixer::kRate)));
+    for (int side = 0; side < 2; ++side) {
+      bytes[entry + 0x20 + size_t(i) * 4 + size_t(side) * 2] = u8(u16(value) & 0xFF);
+      bytes[entry + 0x20 + size_t(i) * 4 + size_t(side) * 2 + 1] = u8(u16(value) >> 8);
+    }
+  }
+  auto energy = [](const std::vector<float>& out, size_t from, size_t to) {
+    double sum = 0;
+    for (size_t i = from * 2; i < to * 2; ++i) sum += double(out[i]) * out[i];
+    return sum;
+  };
+  auto stream = std::make_shared<audio::HcaStream>();
+  CHECK(stream->open(bytes));
+  audio::Mixer mixer;
+  mixer.play(stream, 6);
+  std::vector<float> out(48000 * 2);
+  mixer.render(out.data(), 48000);
+  const double running = energy(out, 43200, 48000);
+  CHECK(running > 0.0);
+  mixer.hold(true);
+  mixer.render(out.data(), 48000);
+  const double early = energy(out, 0, 4800), late = energy(out, 43200, 48000);
+  CHECK(early > 0.0 && early < running * 0.5 && late < early * 0.1);
+  for (int second = 0; second < 6; ++second) mixer.render(out.data(), 48000);
+  CHECK(energy(out, 0, 48000) == 0.0);
+  mixer.hold(false);
+  mixer.stop();
+  auto again = std::make_shared<audio::HcaStream>();
+  CHECK(again->open(bytes));
+  mixer.render(out.data(), 4800);
+  mixer.play(again, 6);
+  mixer.hold(true);
+  mixer.render(out.data(), 48000);
+  CHECK(energy(out, 0, 48000) == 0.0);
+}
+
 // Monaural output: an SPU voice takes the pan table's centre gain on both sides whatever its pan, so a hard-panned effect (AA 00:
 // 24576 / 276) sounds on both sides at 17418 / 24576 of its loud side, not at the average of the two.
 void test_mono_voice() {
@@ -1602,6 +1715,8 @@ int main() {
   test_adsr();
   test_sequence();
   test_akao_mixer();
+  test_pause_hold();
+  test_stream_pause_tail();
   test_mono_voice();
   test_sfx_channels();
   test_sfx_room_banks();

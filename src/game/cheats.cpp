@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <format>
+#include <string>
 #include <utility>
 
 #include "render/imgui_layer.h"
@@ -205,7 +207,8 @@ bool draw_cheats_tab(platform::Config& cfg) {
              "copy in the stock, so it can be placed again (other cells, other characters who can hold it), and in battle a summon can be cast again "
              "while stars are left.");
       toggle("100% hit", "##c_hit", cheats.always_hit, "Every weapon attack of the party hits.");
-      toggle("Always loot", "##c_loot", cheats.always_loot, "Every enemy drops its rare drop (else the common one) and every steal lands on the rare item.");
+      toggle("Steals never miss", "##c_loot", cheats.always_loot,
+             "Every Pilfer (steal) of the party succeeds. Which item it takes is rolled as usual, so the Rare loot chance boost still sets how often it is the rare one.");
       ImGuiLayer::row("Enemy colours",
                       "Shows each enemy's innate colour as an icon beside its name in the target window: never, only for enemies you have already "
                       "defeated (from the collection), or always. It does not need Element colour symbols.");
@@ -236,10 +239,19 @@ bool draw_cheats_tab(platform::Config& cfg) {
       percent_slider("Gold from fights", "##c_gold", cheats.gold_percent, 0, 400,
                      "Multiplies the gold a won fight pays, after the Profiteer Purse bonus (100% = the game's own, 0% pays nothing); the total stays within the 9,999,999 G cap.");
       ImGuiLayer::row("Rare loot chance",
-                      "Multiplies the chance of the rare kill drop and of the rare item when stealing: 1x is the game's own, 2x doubles it, and so on up to 100%. "
-                      "The top step, Always, is the Always loot cheat: every enemy drops its rare drop and every steal lands on it.");
+                      "Multiplies the chance of the rare kill drop and of the rare item when stealing, in steps of 0.5x: 1x is the game's own, 2x doubles "
+                      "it, and so on up to 100%. The top step, Always: every enemy drops its rare drop (else the common one), and every steal "
+                      "succeeds and takes the rare item.");
       ImGui::SetNextItemWidth(-FLT_MIN);
-      if (ImGui::SliderInt("##c_rare", &cheats.rare_loot, 1, battle::kRareLootAlways, cheats.rare_loot >= battle::kRareLootAlways ? "Always" : "%dx")) changed = true;
+      {
+        const int top = static_cast<int>(battle::kRareLootAlways / battle::kRareLootStep), bottom = static_cast<int>(1.0f / battle::kRareLootStep);
+        int step = std::clamp(static_cast<int>(std::lround(cheats.rare_loot / battle::kRareLootStep)), bottom, top);
+        const std::string shown = step >= top ? std::string("Always") : std::format("{}x", static_cast<float>(step) * battle::kRareLootStep);
+        if (ImGui::SliderInt("##c_rare", &step, bottom, top, shown.c_str(), ImGuiSliderFlags_NoInput)) {
+          cheats.rare_loot = static_cast<float>(step) * battle::kRareLootStep;
+          changed = true;
+        }
+      }
       ImGuiLayer::end_rows();
     }
     ImGuiLayer::section("Difficulty");

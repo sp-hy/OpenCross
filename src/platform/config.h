@@ -136,14 +136,14 @@ struct MultiplayerSettings {
 //   shop_all_elements  element shops sell every sellable element
 //   shop_all_weapons   the smith lists every craftable weapon / armour / accessory
 //   run_speed          field walk / run speed x2
-//   always_loot        every enemy drops its rarest drop, every steal lands
+//   always_loot        every PC steal lands (which item it takes is the rare-loot roll's)
 //   no_craft_cost      the forge (Zappa) builds without using materials or gold
 //   instant_growth     a won fight grants the stat growth of a full star and raises each grown member to a typical record for the star count
 //   shared_growth      a won fight's growth also reaches the bench and the knocked-out members
 //   summon_any_time    a party summon can be cast whatever colours the field ring holds
 //   more_summons       a summon placed in the grid editor keeps its stock copy, and a summon cast does not use up its cell
 //   gold_percent       fight gold times this percent (0..400)
-//   rare_loot          rare drop and rare steal chance multiplier (1..10, 10 = Always loot)
+//   rare_loot          rare drop and rare steal chance multiplier (1..10 in steps of 0.5; 10 = always the rare one, steals never miss)
 //   enemy_hp_percent, damage_taken_percent, damage_dealt_percent   difficulty scalings (25..400)
 //   difficulty_bosses_only   the three difficulty scalings apply in boss fights only
 //   enemy_hp_mode      enemy HP bars in battle: off, only for enemy kinds already defeated, or always
@@ -179,7 +179,7 @@ struct Cheats {
   bool more_summons = false;
   EnemyColours enemy_colours = EnemyColours::Off;
   int gold_percent = 100;
-  int rare_loot = 1;
+  float rare_loot = 1.0f;
   int enemy_hp_percent = 100;
   int damage_taken_percent = 100;
   int damage_dealt_percent = 100;
@@ -233,6 +233,8 @@ void bind_cheats(const Cheats* set);
 //            scenes; room 3D meshes + models; battle / field unit models; effect sprite sheets + effect meshes - large, off by default).
 //   [Features] the player's settings of the engine features mods turn on: <Feature>.<Setting>=<value> (core/features.h), winning over
 //            every mod's mod.ini; kept as written, read at launch.
+//   [Jukebox] the player's song titles for the Extras jukebox: Name<N>[.<language>]=<title> (core/song_titles.h), winning over every
+//            mod's mod.ini [Jukebox]; kept as written, read at launch.
 //   [Enhancements] (all independent of the Ps1Res settings) Lighting: key light on the
 //            models, bright spell effects light the battle units and stage, units cast real shadows (field and battle) and the battle floor darkens
 //            smoothly per vertex. EdgeBlend: cross-fades the faces along the texture seams of
@@ -317,6 +319,9 @@ struct Config {
   bool auto_save = true;
   // [Game] CameraRelative: field movement follows the camera (up = away from it on the floor) instead of the room's control yaw.
   bool camera_relative = false;
+  // [Game] PadShortcuts: RDE's pad shortcuts (LT slow, RT fast, L3 no encounters, R3 battle boost, L3 + R3 auto battle). Off: the
+  // pad's triggers and stick clicks switch none of them (the keyboard keys and the LT + L3 settings chord still work).
+  bool pad_shortcuts = true;
   // [Game] AutoAdvance: a fully shown message waiting for confirm (no choice, no number entry) goes on by itself after a reading
   // pause; AutoAdvanceDelay scales the pause, in percent.
   bool auto_advance = false;
@@ -331,6 +336,7 @@ struct Config {
   ArtMode art_mode = ArtMode::Hd;
   std::vector<ModSetting> mods;
   std::vector<std::pair<std::string, std::string>> features;
+  std::vector<std::pair<std::string, std::string>> jukebox;
   bool dump_stages = true, dump_title = true, dump_rooms = true, dump_models = true, dump_weapons = true, dump_effects = false;
   // [Mods] DumpModelSource: the models at their 1x size instead of RDE's 4x images.
   bool dump_model_source = false;

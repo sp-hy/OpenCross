@@ -130,6 +130,11 @@ void App::fill_route_state() {
   rstate.battle_result = field_visible() ? world.battle_result() : 0;
   rstate.flow = flow_ready && flow_enabled ? game::flow_state_name(flow.state()) : "field";
   rstate.movie = movie_open;
+  rstate.title_phase.clear();
+  if (flow_ready && flow_enabled && flow.state() == game::FlowState::Title) {
+    static constexpr const char* kTitlePhases[] = {"fadein", "prompt", "menu", "fadeout"};
+    rstate.title_phase = kTitlePhases[static_cast<int>(flow.title().phase())];
+  }
   rstate.menu = (menu_ok && !menu.closed()) || (flow_ready && (flow.rename_active() || flow.party_active() || flow.ng_plus_active())) || (party_ok && party_screen.active()) ||
                (monster_picker_ok && monster_picker.active());
   rstate.shop = shop_open;

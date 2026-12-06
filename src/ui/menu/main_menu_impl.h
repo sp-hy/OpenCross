@@ -858,6 +858,8 @@ struct MainMenu::Impl {
   std::array<int, kExtrasSections> ex_cur{}, ex_top{};
   std::vector<GalleryFace> ex_faces;
   bool ex_faces_1999 = false;
+  // The gallery's cursor face is shown enlarged over the page.
+  bool ex_preview = false;
   // Jukebox: the song playing (-1 none), its source, shuffle (else each song loops), the ticks it has played and the shuffle state.
   int jb_song = -1;
   bool jb_remastered = true, jb_shuffle = false;
@@ -885,11 +887,14 @@ struct MainMenu::Impl {
   void stop_jukebox();
   void build_jukebox();
   void build_theatre();
+  void update_portrait_preview(const Nav& nav);
   void build_portraits();
+  void build_portrait_preview();
   void build_models();
   void extras_list(int count, const std::function<void(int row, float cap)>& line);
   void extras_panel(const std::array<std::u32string, 4>& labels, const std::array<std::u32string, 4>& values);
-  void extras_hints(int first_button, const std::u32string& first_hint, const std::u32string& triangle_hint);
+  void extras_hints(int first_button, const std::u32string& first_hint, int second_button, const std::u32string& second_hint);
+  void portrait_caption(const std::string& place);
 
   // ===================================================== draw
   // [Video] Ps1ResUi (any art mode): the whole screen into a target of menutest's display size

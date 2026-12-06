@@ -5,6 +5,8 @@ add_library(oc_core STATIC
   features.h
   log.cpp
   log.h
+  song_titles.cpp
+  song_titles.h
   types.h
   hash.h
   span_reader.h

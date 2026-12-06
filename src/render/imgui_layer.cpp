@@ -591,6 +591,10 @@ OptionsChange ImGuiLayer::general_tab(platform::Config& cfg) {
             "this window; the others work in the field and in battle.");
   // One key per row.
   if (begin_rows("controls")) {
+    row("Pad shortcuts", "RDE's controller shortcuts: LT Slow mode, RT Fast mode, clicking the left stick No encounters, the right stick "
+                         "Battle boost, both sticks together Auto battle. Off: the triggers and stick clicks switch none of them; the "
+                         "F-keys still do, and LT + L3 still opens this window.");
+    if (ImGui::Checkbox("##padshortcuts", &cfg.pad_shortcuts)) change.other = true;
     const char* keys[][2] = {{"Esc", "Settings (pad: hold Start; LB / RB switch its tabs)"},
                              {"Space", "Start: pause (pad: Start)"},
                              {"K", "Select: change the lead character; held in battle, hide the overlays (pad: Back / View)"},

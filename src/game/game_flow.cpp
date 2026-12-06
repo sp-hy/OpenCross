@@ -616,8 +616,9 @@ FlowAction GameFlow::update(const platform::Input& in, float dt) {
   }
   switch (machine_.state()) {
     case FlowState::Title: {
-      // A button during the FMV only skips the movie.
-      title_.update(logo_ready_ || !scene_enabled_ ? nav : ui::Nav{}, dt);
+      // A button during the FMV only skips the movie; the prompt waits for the room's fade-in.
+      const bool prompt_dark = scene_fading_ && title_.phase() == ui::TitleScreen::Phase::Prompt;
+      title_.update((logo_ready_ && !prompt_dark) || !scene_enabled_ ? nav : ui::Nav{}, dt);
       const ui::TitleChoice choice = title_.take_choice();
       if (choice == ui::TitleChoice::None) break;
       if (choice == ui::TitleChoice::NewGame) machine_.set_vibration(title_.vibration());

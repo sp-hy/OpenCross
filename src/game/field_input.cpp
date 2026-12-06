@@ -56,10 +56,7 @@ FieldInput::Edges FieldInput::sample(const platform::Input& in, int ticks) {
     // Pad: B (PS1 cross) = dash, X = key items, Y = menu, Start = pause.
     run_held = run_held || in.pad_down[SDL_GAMEPAD_BUTTON_EAST];
     confirm = confirm || in.pad_pressed[SDL_GAMEPAD_BUTTON_SOUTH];
-    cancel = cancel || in.pad_pressed[SDL_GAMEPAD_BUTTON_EAST] || in.pad_pressed[SDL_GAMEPAD_BUTTON_RIGHT_STICK];
-    // In the field the stick clicks act as the two functions: L3 confirms, R3 runs and cancels (after the Controller assignment).
-    run_held = run_held || in.pad_down[SDL_GAMEPAD_BUTTON_RIGHT_STICK];
-    confirm = confirm || in.pad_pressed[SDL_GAMEPAD_BUTTON_LEFT_STICK];
+    cancel = cancel || in.pad_pressed[SDL_GAMEPAD_BUTTON_EAST];
     up = up || in.pad_pressed[SDL_GAMEPAD_BUTTON_DPAD_UP];
     down = down || in.pad_pressed[SDL_GAMEPAD_BUTTON_DPAD_DOWN];
     left = left || in.pad_pressed[SDL_GAMEPAD_BUTTON_DPAD_LEFT];
@@ -93,8 +90,8 @@ FieldInput::Edges FieldInput::sample(const platform::Input& in, int ticks) {
   if (mask & 4) pad_word |= kKeyDown;
   if (mask & 8) pad_word |= kKeyLeft;
   // The script-visible key word (ops 50 / 51: the world map's "enter the location" test reads the circle bit) takes the pad too.
-  const bool pad_a = in.pad_connected && (in.pad_down[SDL_GAMEPAD_BUTTON_SOUTH] || in.pad_down[SDL_GAMEPAD_BUTTON_LEFT_STICK]);
-  const bool pad_b = in.pad_connected && (in.pad_down[SDL_GAMEPAD_BUTTON_EAST] || in.pad_down[SDL_GAMEPAD_BUTTON_RIGHT_STICK]);
+  const bool pad_a = in.pad_connected && in.pad_down[SDL_GAMEPAD_BUTTON_SOUTH];
+  const bool pad_b = in.pad_connected && in.pad_down[SDL_GAMEPAD_BUTTON_EAST];
   if (platform::action_down(in, Action::Ok) || pad_a) pad_word |= kKeyCircle;
   if (platform::action_down(in, Action::Cancel) || pad_b) pad_word |= kKeyCross;
   if (in.key_down[kStartKey] || (in.pad_connected && in.pad_down[SDL_GAMEPAD_BUTTON_START])) pad_word |= kKeyStart;

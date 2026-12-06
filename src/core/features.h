@@ -115,7 +115,8 @@ std::span<const OwnIdSection> own_id_sections();
 // A parsed mod.ini: [Mod] Name / Version / Author / Requires (a comma-separated list of feature sections the mod's own scripts use),
 // [Rooms] (the room ids this mod's scripts and text use, "<id> = <stem>": the files cdrom/map/mapbin/<stem>.bin / .prd / .ctd, its own
 // rooms or another mod's), the own-id sections (own_id_sections: the record ids this mod's scripts and text use), [Variables] (the saved
-// variables this mod's scripts use, "<handle> = <name>"), and every other section as written (a feature section, checked by resolve).
+// variables this mod's scripts use, "<handle> = <name>"), [Jukebox] (song titles, core/song_titles.h), and every other section as
+// written (a feature section, checked by resolve).
 // `problems` = lines that are not understood.
 struct Manifest {
   struct Section {
@@ -130,6 +131,8 @@ struct Manifest {
   std::map<std::string, std::vector<std::pair<int, std::string>>> own_ids;
   // [Variables]: even handles kModVarFirst..kModVarLast (0x-prefixed hex or decimal), variable names (is_record_name), in file order.
   std::vector<std::pair<int, std::string>> variables;
+  // [Jukebox]: the song title lines (jukebox::parse_key keys, titles not empty), in file order.
+  std::vector<std::pair<std::string, std::string>> jukebox;
   std::vector<Section> sections;
   std::vector<std::string> problems;
 };

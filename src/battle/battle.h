@@ -844,10 +844,11 @@ class Battle {
     bool god_mode = false, boost = false, max_stamina = false, free_elements = false, always_hit = false, always_loot = false, instant_growth = false, shared_growth = false;
     // summon_any_ring: a PC summon does not need the ring's colour (a star still does). summon_repeat: a PC summon cast leaves its cell unused.
     bool summon_any_ring = false, summon_repeat = false;
-    // Boosts: gold_percent scales the fight's gold; rare_loot is the rare-drop and rare-steal multiplier (kRareLootAlways = Always loot).
-    // Difficulty: enemy HP at the start, damage taken by the party and dealt to the enemies, in percent; difficulty_bosses_only limits
-    // the three to boss fights.
-    int gold_percent = 100, rare_loot = 1, hp_percent = 100, taken_percent = 100, dealt_percent = 100;
+    // Boosts: gold_percent scales the fight's gold; rare_loot is the rare-drop and rare-steal multiplier (kRareLootAlways = always the
+    // rare one). Difficulty: enemy HP at the start, damage taken by the party and dealt to the enemies, in percent;
+    // difficulty_bosses_only limits the three to boss fights.
+    int gold_percent = 100, hp_percent = 100, taken_percent = 100, dealt_percent = 100;
+    float rare_loot = 1.0f;
     bool difficulty_bosses_only = false;
   };
   void set_cheats(const Cheats& cheats) {
@@ -1029,8 +1030,10 @@ class Battle {
   // Percent a hit of `actor` on `target` is scaled by: the damage-taken setting for a hit on a PC (a unit's hit on itself excepted), the
   // damage-dealt setting for a PC's hit on an enemy, 100 for enemies hitting enemies.
   int hit_percent(int actor, int target) const;
-  // Cheats tab: the Always loot toggle, or the rare-loot multiplier at its top step.
-  bool loot_always() const { return cheats_.always_loot || cheats_.rare_loot >= kRareLootAlways; }
+  // Cheats tab: the rare-loot multiplier at its top step (every drop and steal the rare one).
+  bool rare_loot_always() const { return cheats_.rare_loot >= kRareLootAlways; }
+  // Cheats tab: a PC's pilfer skips its chance roll (the Steals never miss toggle, or the rare-loot multiplier at its top step).
+  bool steal_never_misses() const { return cheats_.always_loot || rare_loot_always(); }
   // Max stamina / God mode / battle boost refills, run after every action and hit.
   void apply_cheat_state();
   // Battle boost (RDE): a PC's pending damage is cancelled (the result reads as a miss) and every resolved hit or miss strips the negative

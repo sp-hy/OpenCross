@@ -7,6 +7,7 @@
 #include "app/app.h"
 #include "audio/bgm_table.h"
 #include "core/log.h"
+#include "core/song_titles.h"
 
 namespace oc::app {
 
@@ -27,10 +28,16 @@ const char* unlock_name(save::Unlock kind) {
 }  // namespace
 
 // The songs of the song table in id order, one pass each (to the loop end, or the whole one-shot track); the movies the two discs' movie
-// tables play whole, each once, in table order (disc 1, then disc 2), played through their first such row.
+// tables play whole, each once, in table order (disc 1, then disc 2), played through their first such row. The songs' titles: the
+// player's [Jukebox] lines, then those of the mods enabled at launch, in list order (none in a run without mods).
 void App::init_extras() {
   extras_player.app = this;
   extras_catalog = {};
+  for (const std::string& key : jukebox::add(extras_catalog.titles, config.jukebox))
+    log::warn("extras: [Jukebox] {} gives no song title", key);
+  if (with_mods())
+    for (const features::ModInput& mod : mods.feature_inputs()) jukebox::add(extras_catalog.titles, mod.manifest->jukebox);
+  if (!extras_catalog.titles.songs.empty()) log::info("extras: {} song title(s)", extras_catalog.titles.songs.size());
   for (int song = 0; song < audio::kBgmSongCount; ++song)
     if (const audio::BgmEntry* entry = audio::bgm_entry(song)) {
       const u32 samples = entry->loop_end > 0 ? entry->loop_end + 1 : entry->total_samples;

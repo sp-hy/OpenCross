@@ -54,7 +54,7 @@ class RdeHotkeys {
 };
 // RDE's pad chord for the Esc menu, LT + L3: both down with one of them pressed this frame is a one-frame pulse, and the menu opens or
 // closes as that pulse ends (the frame after the chord closes, while the buttons are still held). The same LT press and L3 release
-// still reach RdeHotkeys, so the chord also flips slow mode and encounters off, as on RDE.
+// still reach RdeHotkeys, so the chord also flips slow mode and encounters off, as on RDE (unless [Game] PadShortcuts is off).
 class MenuChord {
  public:
   // One frame of the raw LT / L3 levels; true on the frame the menu toggles.

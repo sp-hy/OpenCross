@@ -304,8 +304,13 @@ void App::draw_scene(SceneFrame& sf) {
     retry_prompt.draw(vw, vh);
     sprites.end();
   }
+  // The title's splash (HD logo and prompt over the room) is part of the room picture, under the room's screen fade: black while the
+  // fade after the logo FMV is, under the FMV's fading last frame. The menu phases cover the room and its fade.
+  const bool title_room = sf.title_scene && world.room_name() == game::kTitleRoom;
+  const bool title_splash = title_room && flow.title().backdrop() && flow.title().phase() == ui::TitleScreen::Phase::Prompt;
+  if (title_splash) draw_title_menu(sf);
   if (field_shown) draw_field_ui(sf);
-  if (sf.title_scene && world.room_name() == game::kTitleRoom) draw_title_menu(sf);
+  if (title_room && !title_splash) draw_title_menu(sf);
 }
 
 // [Video] RenderScale: the window-resolution 3D pictures - the title sea, the field picture (its layers share the actors' depth space,

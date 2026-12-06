@@ -3,6 +3,7 @@
 #include "data/tables.h"
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 
 namespace oc::battle {
@@ -355,9 +356,12 @@ int gold_reward(int base_total, bool bonus, int percent) {
   return static_cast<int>(std::clamp<s64>(static_cast<s64>(gear) * percent / 100, 0, kRewardGoldCap));
 }
 
-int scaled_rare_chance(int base_percent, int multiplier) { return std::min(100, base_percent * std::max(1, multiplier)); }
+int scaled_rare_chance(int base_percent, float multiplier) {
+  const double scaled = std::floor(static_cast<double>(base_percent) * std::max(1.0, static_cast<double>(multiplier)));
+  return static_cast<int>(std::min(100.0, scaled));
+}
 
-int drop_roll(Rng& rng, int drop_base, int rare_multiplier) {
+int drop_roll(Rng& rng, int drop_base, float rare_multiplier) {
   const int roll = rng.rnd(0, 99);
   if (roll < scaled_rare_chance(drop_base / 20, rare_multiplier)) return 1;
   if (roll < drop_base / 2) return 0;

@@ -5638,9 +5638,16 @@ void test_boost_formulas() {
   CHECK_EQ(scaled_rare_chance(10, 3), 30);
   CHECK_EQ(scaled_rare_chance(20, 9), 100);
   CHECK_EQ(scaled_rare_chance(7, 0), 7);
-  Lo r10({10}), r10b({10}), r10c({10}), r60({60});
+  CHECK_EQ(scaled_rare_chance(10, 1.5f), 15);
+  CHECK_EQ(scaled_rare_chance(7, 1.5f), 10);
+  CHECK_EQ(scaled_rare_chance(20, 2.5f), 50);
+  CHECK_EQ(scaled_rare_chance(20, 9.5f), 100);
+  CHECK_EQ(scaled_rare_chance(10, 0.5f), 10);
+  Lo r10({10}), r10b({10}), r10c({10}), r60({60}), r9h({9}), r10h({10});
   CHECK_EQ(drop_roll(r10, 150), 0);
   CHECK_EQ(drop_roll(r10b, 150, 2), 1);
+  CHECK_EQ(drop_roll(r9h, 150, 1.5f), 1);
+  CHECK_EQ(drop_roll(r10h, 150, 1.5f), 0);
   CHECK_EQ(drop_roll(r10c, 150, kRareLootAlways), 1);
   CHECK_EQ(drop_roll(r60, 150, kRareLootAlways), 1);
   CHECK_EQ(scale_percent(100, 100), 100);
@@ -5726,9 +5733,9 @@ void test_boosts_and_difficulty() {
   CHECK_EQ(run_boosts(cap, false).enemy_hp, 32767);
 }
 
-// The rare steal chance rises with the multiplier and its top step lands every steal on the rare word, as Always loot does.
+// The rare steal chance rises with the multiplier and its top step lands every steal on the rare word.
 void test_rare_loot_steal() {
-  for (const int multiplier : {1, 5, kRareLootAlways}) {
+  for (const float multiplier : {1.0f, 1.5f, 5.0f, kRareLootAlways}) {
     Fixture fixture;
     fixture.tables.elements.resize(5);
     fixture.tables.elements[4].raw[5] = 0x80, fixture.tables.elements[4].raw[6] = 1, fixture.tables.elements[4].raw[7] = 30;
@@ -5736,11 +5743,51 @@ void test_rare_loot_steal() {
     fixture.battle.unit_mut(3).drop_row = 0;
     fixture.battle.set_cheats({.rare_loot = multiplier});
     fixture.rng.push(0);
-    fixture.rng.push(multiplier == 1 ? 50 : 3);
+    fixture.rng.push(multiplier == 1.0f ? 50 : multiplier == 1.5f ? 14 : 3);
     fixture.battle.do_element(0, 4, 0, 3);
     CHECK_EQ(fixture.battle.rewards().stolen.size(), 1u);
-    CHECK_EQ(fixture.battle.rewards().stolen[0], multiplier == 1 ? 0x0007 : 0x8061);
+    CHECK_EQ(fixture.battle.rewards().stolen[0], multiplier == 1.0f ? 0x0007 : 0x8061);
   }
+}
+
+// Steals never miss (Battle::Cheats::always_loot): the pilfer's chance roll is skipped, and the item is still the rare roll's (one
+// random draw: the rare word below the scaled chance, the common one above it). The multiplier's top step also lands every steal and
+// takes the common word when the row has no rare one.
+void test_steal_never_misses() {
+  struct Case {
+    bool never_miss;
+    float multiplier;
+    std::array<u16, 4> row;
+    int draw;
+    u16 stolen;
+  };
+  const Case cases[] = {{true, 1.0f, {0x0005, 0x8069, 0x0007, 0x8061}, 50, 0x0007},
+                        {true, 1.0f, {0x0005, 0x8069, 0x0007, 0x8061}, 9, 0x8061},
+                        {true, 2.0f, {0x0005, 0x8069, 0x0007, 0x8061}, 19, 0x8061},
+                        {false, kRareLootAlways, {0x0005, 0x8069, 0x0007, 0x8061}, 99, 0x8061},
+                        {false, kRareLootAlways, {0x0005, 0x8069, 0x0007, 0x0000}, 99, 0x0007}};
+  for (const Case& test : cases) {
+    Fixture fixture;
+    fixture.tables.elements.resize(5);
+    fixture.tables.elements[4].raw[5] = 0x80, fixture.tables.elements[4].raw[6] = 1, fixture.tables.elements[4].raw[7] = 30;
+    fixture.tables.drops[0].slot = test.row;
+    fixture.battle.unit_mut(3).drop_row = 0;
+    fixture.battle.set_cheats({.always_loot = test.never_miss, .rare_loot = test.multiplier});
+    fixture.rng.push(test.draw);
+    fixture.rng.push(0);
+    fixture.battle.do_element(0, 4, 0, 3);
+    CHECK_EQ(fixture.battle.rewards().stolen.size(), 1u);
+    if (!fixture.battle.rewards().stolen.empty()) CHECK_EQ(fixture.battle.rewards().stolen[0], test.stolen);
+  }
+  // Without it the same draw is the chance roll: 100 always misses.
+  Fixture fixture;
+  fixture.tables.elements.resize(5);
+  fixture.tables.elements[4].raw[5] = 0x80, fixture.tables.elements[4].raw[6] = 1, fixture.tables.elements[4].raw[7] = 30;
+  fixture.tables.drops[0].slot = {0x0005, 0x8069, 0x0007, 0x8061};
+  fixture.battle.unit_mut(3).drop_row = 0;
+  fixture.rng.push(100);
+  fixture.battle.do_element(0, 4, 0, 3);
+  CHECK(fixture.battle.rewards().stolen.empty());
 }
 
 // Mode 7 with record +0xE != 0 changes the stats only of a target wearing the hero set (Medalsome); +0xC != 0 then heals by the heal
@@ -7405,6 +7452,7 @@ int main() {
   test_boost_formulas();
   test_boosts_and_difficulty();
   test_rare_loot_steal();
+  test_steal_never_misses();
   test_stat_mode_hero_gate_and_heal();
   test_dopple_form_gauge_cap();
   test_stolen_loot_needs_victory();

@@ -176,12 +176,18 @@ class Actor {
   // Cheats "No clip": tick() moves by the full step whatever the walk mesh says (the triangle follows when one is under the actor).
   bool noclip = false;
   bool force_run = false;
-  void tick(const WalkMesh& walk, int heading, bool run);
+  // The terrain push of a tile with flag 0x800 (units per tick) and its heading in the actor's space: added to the pad step of the
+  // tick, so walk and push are one move, probed and slid along the push heading.
+  struct TerrainPush {
+    float dx = 0.0f, dz = 0.0f;
+    int heading = -1;
+  };
+  void tick(const WalkMesh& walk, int heading, bool run, const TerrainPush* push = nullptr);
   // The move of tick() alone: one pad step from where the actor stands, without the turn and the animation. Returns `run` as the
   // tile it started on left it. The run speed cheat takes two of them and then calls step_visual().
-  bool pad_step(const WalkMesh& walk, int heading, bool run);
-  // The pad velocity of the last tick() before the walk-mesh probe, wall slide and slope rebuild (0 when standing): what a pushed
-  // actor takes over.
+  bool pad_step(const WalkMesh& walk, int heading, bool run, const TerrainPush* push = nullptr);
+  // The pad velocity of the last tick(), terrain push included, before the walk-mesh probe, wall slide and slope rebuild (0 when
+  // standing): what a pushed actor takes over.
   float pad_step_x() const { return pad_step_[0]; }
   float pad_step_z() const { return pad_step_[1]; }
 

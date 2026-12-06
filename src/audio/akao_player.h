@@ -100,6 +100,14 @@ class AkaoPlayer {
   // A bank upload left this sound RAM image: the sounding SFX voices whose sample bytes changed play the new bytes from their
   // current position on, and later notes read the image instead of an older table's copy (the SPU voice reads the RAM live).
   void upload_ram(std::shared_ptr<const std::vector<u8>> ram);
+  // Pause of the sound effects: every SFX channel and voice that runs now stands still where it is (no sequencer step, no envelope or
+  // sample step, silent, nothing sent to the reverb) until restore_sfx, which goes on from there. Channels started in between run, and
+  // the reverb unit runs on, so the suspended sounds' reverb dies away. A suspended channel is never stolen.
+  void suspend_sfx();
+  void restore_sfx();
+  // Pause of the music: while frozen the sequencer, its channels and voices stand still and the song clock (seconds()) stops; render()
+  // gives only the reverb unit's tail on a silent send, as the SPU's reverb runs on after the voices are silenced.
+  void set_frozen(bool on) { frozen_ = on; }
   void stop();                                   // silence everything at once
   void set_master(float gain) { master_ = gain; }  // linear output gain
 
@@ -222,6 +230,8 @@ class AkaoPlayer {
     // The per-update voice parameters (volume, pan, pitch, LFO steps) reach the voice: set by every note, cleared by a rest and the
     // channel end, and on SFX channels by the gate key-off. A released voice decays with the registers it had then.
     bool voice_update = false;
+    // suspend_sfx: the channel stands still until restore_sfx.
+    bool suspended = false;
     // instrument
     int inst_index = 0;
     const Instrument* inst = nullptr;
@@ -308,6 +318,8 @@ class AkaoPlayer {
     bool released = false;
     u64 started_at = 0;  // OC_SFX_TRACE
     bool long_logged = false;
+    // suspend_sfx: the voice keeps its sample position and envelope, silent, until restore_sfx.
+    bool suspended = false;
   };
 
   void tick_all();
@@ -344,6 +356,7 @@ class AkaoPlayer {
   std::array<Voice, kVoices> voice_{};
   double tempo_scale_ = 1.0;
   bool mono_ = false;
+  bool frozen_ = false;
   double tempo_ = 0x10000;  // FE00 operand units; one sequencer tick per 0x10000 per 240 Hz update
   int tempo_slide_left = 0;
   double tempo_slide_step = 0;

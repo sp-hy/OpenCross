@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "core/song_titles.h"
 #include "core/types.h"
 
 namespace oc::ui {
@@ -22,6 +23,8 @@ struct ExtrasCatalog {
   };
   std::vector<Song> songs;
   std::vector<Movie> movies;
+  // The songs' titles (the player's ini, then the enabled mods), by song id; a song without one shows its number only.
+  jukebox::Titles titles;
 };
 
 class ExtrasHost {
