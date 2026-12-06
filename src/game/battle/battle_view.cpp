@@ -264,6 +264,7 @@ bool BattleView::start(int scene_id, std::vector<battle::PartyMember> party, con
 
 bool BattleView::begin_load(int scene_id, std::vector<battle::PartyMember> party, const StartOptions& opt) {
   if (!ready_) return false;
+  desc_text_ = ui::ScrollText{};
   load_ = std::make_unique<LoadJob>();
   load_->scene = scene_id;
   load_->party = std::move(party);

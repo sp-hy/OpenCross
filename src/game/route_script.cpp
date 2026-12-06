@@ -37,6 +37,8 @@ int key_for(const std::string& name) {
   if (name == "triangle") return first(Action::Menu);
   if (name == "item") return first(Action::Item);
   if (name == "select") return platform::kSelectKey;
+  if (name == "scrollup") return first(Action::ScrollUp);
+  if (name == "scrolldown") return first(Action::ScrollDown);
   if (name == "start" || name == "space") return platform::kStartKey;
   if (name.size() == 1 && name[0] >= 'a' && name[0] <= 'z') return SDL_SCANCODE_A + (name[0] - 'a');
   // f1..f9: the hotkeys.

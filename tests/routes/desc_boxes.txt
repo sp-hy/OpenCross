@@ -1,0 +1,223 @@
+# The description boxes: the equip screen (slots and list), Elements Use and Allocate (list and grid), an element shop, a smith's
+# Buy and Sell and the battle element menu; a screenshot of each, and with the Detail panel tweaks addon a scrolled one.
+0 wait flow title 300
+- wait movie start 300
+- tap confirm
+- wait movie end 300
+- wait 150
+- tap confirm
+- wait 60
+- tap down                            # Continue
+- wait 10
+- tap confirm
+- wait flow slots 300
+- wait 20
+- tap confirm                         # Slot 1 (no page files)
+- wait 20
+- tap right                           # file 04
+- wait 6
+- tap right
+- wait 6
+- tap right
+- wait 6
+- tap right
+- wait 6
+- tap confirm
+- wait flow field 600
+- wait room opa_b04f 600
+- mash until idle 1 3000              # the beach's arrival lines
+- request menu
+- wait menu open 300
+- wait 20
+- tap down
+- wait 10
+- tap down                            # Equip
+- wait 10
+- tap confirm
+- wait 40
+- tap confirm                         # Serge
+- wait 40
+- screenshot db_01_equip_slot.png
+- tap confirm                         # the weapons list
+- wait 40
+- screenshot db_02_equip_list.png
+- tap scrolldown
+- wait 10
+- tap scrolldown
+- wait 10
+- screenshot db_03_equip_scrolled.png
+- tap cancel
+- wait 20
+- tap cancel
+- wait 40
+- tap cancel
+- wait 40
+- tap up                              # Elements
+- wait 10
+- tap confirm
+- wait 60
+- tap confirm                         # Use
+- wait 60
+- screenshot db_04_use.png
+- tap cancel                          # back to the main menu
+- wait 40
+- tap confirm                         # Elements
+- wait 60
+- tap down                            # Allocate
+- wait 10
+- tap confirm
+- wait 60
+- tap confirm                         # Serge
+- wait 60
+- screenshot db_05a_alloc_label.png   # the Remove All row's text
+- tap down
+- wait 10
+- tap down
+- wait 10
+- screenshot db_05_alloc_list.png
+- tap down
+- wait 6
+- tap down
+- wait 6
+- tap down
+- wait 6
+- tap down
+- wait 6
+- tap down                            # Carnivore (50 % Poison)
+- wait 10
+- screenshot db_05b_alloc_list_status.png
+- tap left                            # the grid
+- wait 40
+- screenshot db_06_alloc_grid.png
+- tap down
+- wait 6
+- tap down                            # Aqua Ball (20 % Flu)
+- wait 10
+- screenshot db_06b_alloc_grid_status.png
+- tap scrolldown
+- wait 10
+- screenshot db_07_alloc_grid_scrolled.png
+- tap cancel
+- wait 40
+- tap cancel
+- wait 40
+- tap cancel
+- wait 40
+- tap cancel
+- wait 40
+- tap cancel
+- wait 60
+- wait idle 600
+- request elementshop 7
+- wait shop open 300
+- wait 80
+- tap confirm                         # Buy
+- wait 40
+- tap down
+- wait 10
+- screenshot db_08_elemshop_buy.png
+- tap down
+- wait 6
+- tap down
+- wait 6
+- tap down
+- wait 6
+- tap down
+- wait 6
+- tap down
+- wait 6
+- tap down
+- wait 6
+- tap down
+- wait 6
+- tap down
+- wait 6
+- tap down
+- wait 6
+- tap down
+- wait 6
+- tap down                            # Fire Pillar (20 % Burns)
+- wait 10
+- screenshot db_08b_elemshop_status.png
+- tap scrolldown
+- wait 10
+- screenshot db_08c_elemshop_scrolled.png
+- tap cancel
+- wait 20
+- tap cancel
+- wait 20
+- tap cancel
+- wait 60
+- wait idle 600
+- request weaponshop 0
+- wait shop open 300
+- wait 80
+- tap confirm                         # Buy
+- wait 40
+- screenshot db_09_smith_buy.png
+- tap cancel
+- wait 20
+- tap down
+- wait 10
+- tap down                            # Sell (the trade-in)
+- wait 10
+- tap confirm
+- wait 40
+- tap confirm                         # Weapons
+- wait 40
+- screenshot db_10_smith_sell.png
+- tap scrolldown
+- wait 10
+- screenshot db_10b_smith_sell_scrolled.png
+- tap cancel
+- wait 20
+- tap cancel
+- wait 20
+- tap cancel
+- wait 20
+- tap cancel
+- wait 60
+- wait idle 600
+- request trading 0
+- wait shop open 300
+- wait 80
+- tap confirm                         # past the welcome line
+- wait 60
+- screenshot db_10c_trading.png
+- tap scrolldown
+- wait 10
+- screenshot db_10d_trading_scrolled.png
+- tap cancel
+- wait 20
+- tap cancel
+- wait 20
+- tap cancel
+- wait 20
+- tap cancel
+- wait shop closed 300
+- wait 60
+- wait idle 600
+- request battle 1
+- wait battle start 600
+- wait 240                            # warp transition + white fade, then the intro shots
+- tap confirm                         # skip the intro shots
+- set hit 1                           # the weak hit lands: gauge level 1
+- wait 700                            # the enemies' opening turn
+- assert battle menu 0 000            # Serge's menu
+- tap confirm                         # Attack -> target selection
+- wait 20
+- tap confirm                         # target -> Serge runs up
+- wait 150
+- tap confirm                         # weak hit: gauge level 1
+- wait 150
+- tap down
+- wait 6
+- tap down                            # Element row
+- wait 6
+- tap confirm                         # opens on Aqua Ball (20 % Flu), the cell nearest slot 5
+- wait 60
+- screenshot db_11_battle_elem.png
+- tap scrolldown
+- wait 10
+- screenshot db_12_battle_elem_scrolled.png
+- quit

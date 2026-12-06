@@ -181,6 +181,7 @@ void BattleView::load_hud_art(const vfs::Vfs& vfs) {
   png(hud_[kHCam], "hd/menu/menutim/camera.png");
   png(hud_[kHWin4Base], "hd/battle/shapes/battle-win4-large-base.png");
   png(hud_[kHWin4Frame], "hd/battle/shapes/battle-win4-large-frame.png");
+  png(hud_[kHRoll], "hd/menu/menutim/menutim_31.png");
   png(hud_[kHWaku03], "hd/battle/shapes/battle-waku-03.png");
   png(eplate_item_, "hd/battle/battle/battle_08_93.png");
   {

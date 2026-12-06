@@ -169,6 +169,35 @@ std::string elem_label(const std::string& name, const data::ElemRec& elem, int r
 }  // namespace
 
 // ------------------------------------------------------------------------------------------------------- battle text
+BattleView::BtextFont BattleView::btext_font(int flags) const {
+  namespace ft = ui::font;
+  const int style = flags & 0xFF;
+  const int lang = std::clamp(static_cast<int>(lang_), 0, 5);
+  const bool jp = (flags & 0x10000) ? true : (flags & 0x20000) ? false : lang == 5;
+  int slot = jp ? ft::kBattleJp : ft::kBattle;
+  switch (style) {
+    case 1: case 8: case 9: case 0x81: case 0x83: case 0x84: slot = jp ? ft::kKb : ft::kBn; break;
+    case 0xA: slot = ft::kCh; break;
+    case 0xB: slot = ft::kKb; break;
+    default: break;
+  }
+  float mul = 1.0f;
+  switch (style) {
+    case 1: mul = jp ? 1.0f : 0.70f; break;
+    case 3: case 9: case 0xB: case 0x86: mul = 0.65f; break;
+    case 5: case 8: case 0x82: mul = 0.85f; break;
+    default: break;
+  }
+  return {slot, mul, jp};
+}
+
+float BattleView::btext_width(int flags, const std::u32string& text) {
+  namespace ft = ui::font;
+  const BtextFont font = btext_font(flags);
+  fonts_.prepare(font.slot, text);
+  return fonts_.measure(font.slot, text, ft::slot(font.slot).scale * font.mul) / kPs1Px;
+}
+
 // One battle text entry at PS1 draw coordinates (x, y). `flags` = style | 0x10000 (JP font) | 0x20000 (non-JP font); without either bit the
 // language decides. The style picks the font slot and the size multiplier; the canvas position is x * kPs1Px + the slot's x offset and
 // y * kRowScale + the slot's y offset, both offsets scaled; then the style's own rule applies: a line loop (styles 1, 3, 0x83, 0xB8), a
@@ -196,22 +225,10 @@ void BattleView::btext(int flags, const std::u32string& text, float x, float y, 
     }
     return;
   }
-  const int lang = std::clamp(static_cast<int>(lang_), 0, 5);
-  const bool jp = (flags & 0x10000) ? true : (flags & 0x20000) ? false : lang == 5;
-  int slot = jp ? ft::kBattleJp : ft::kBattle;
-  switch (style) {
-    case 1: case 8: case 9: case 0x81: case 0x83: case 0x84: slot = jp ? ft::kKb : ft::kBn; break;
-    case 0xA: slot = ft::kCh; break;
-    case 0xB: slot = ft::kKb; break;
-    default: break;
-  }
-  float mul = 1.0f;
-  switch (style) {
-    case 1: mul = jp ? 1.0f : 0.70f; break;
-    case 3: case 9: case 0xB: case 0x86: mul = 0.65f; break;
-    case 5: case 8: case 0x82: mul = 0.85f; break;
-    default: break;
-  }
+  const BtextFont font = btext_font(flags);
+  const bool jp = font.jp;
+  int slot = font.slot;
+  float mul = font.mul;
   float first_entry_dy = 0;
   if (style == 0xB8) {
     if (x == 0x40 && y == 0x38) {
@@ -1639,6 +1656,7 @@ void BattleView::handle_input(const platform::Input& in) {
     if (any_pad) kb_mode_ = false;
     if (any_key) kb_mode_ = true;
   }
+  if (desc_.enabled) scroll_keys_.poll(in);
   using platform::Action;
   auto act = [&](Action action) { return platform::action_pressed(in, action); };
   const bool ok = act(Action::Ok) || pad(SDL_GAMEPAD_BUTTON_SOUTH);
@@ -1917,6 +1935,7 @@ void BattleView::handle_input(const platform::Input& in) {
     case Ui::Element: {
       // The plates are sliding: no input.
       if (!elem_slide_step(cell_ / data::kGridCols)) break;
+      if (desc_.enabled) desc_text_.move(scroll_keys_.step);
       // Left / Right = previous / next pickable level (wrap, levels above the gauge or without a valid cell are skipped),
       // the slot index is kept and snapped to the nearest valid slot (up first); Up / Down = previous / next valid slot over the ten slots with
       // wrap (used cells are valid); confirm on a used cell is refused with SFX 0x18.
@@ -2731,12 +2750,53 @@ void BattleView::build_element_ui() {
     }
     // Disc mode: the USA rows start at x 0x93.
     const float text_x = lang_ == import::Lang::Jp ? 187.0f : ps1_hud_ ? 147.0f : 171.0f;
-    for (int row = 0; row < 3; ++row) {
-      const std::string* text = lang_tables_.sysmes((0x1Au << 16) | static_cast<u32>(id * 3 + row), lang_);
-      if (text && !text->empty()) btext(1, import::utf8_to_u32(*text), text_x, static_cast<float>(row * 13 + 0x10), 0x757575);
+    if (desc_.enabled) {
+      element_description(id, text_x);
+    } else {
+      for (int row = 0; row < 3; ++row) {
+        const std::string* text = lang_tables_.sysmes((0x1Au << 16) | static_cast<u32>(id * 3 + row), lang_);
+        if (text && !text->empty()) btext(1, import::utf8_to_u32(*text), text_x, static_cast<float>(row * 13 + 0x10), 0x757575);
+      }
     }
   }
   set_group(desc0, 1);
+}
+
+// Detail panel tweaks (RDE only: the addon is off when played from the discs): the target text (row 0; with ConsumIcon a consumable's
+// "(Consum.)" as its x1 icon), the status chance line (StatusChance) and rows 1 and 2 as one paragraph, wrapped to the window (its frame's
+// right edge 314, JP 330, less kElemDescInset) in its three rows 13 apart, scrolled by line (desc_text_); the menu's scroll arrows
+// (menutim_31, 9 x 5 menu px, bobbing as the menu's) inside the frame's right edge when there is more.
+void BattleView::element_description(int id, float text_x) {
+  constexpr float kElemDescInset = 14, kArrowW = 22.5f, kArrowH = 5.0f * 960.0f / 432.0f;
+  constexpr int kRows = 3;
+  const float right = lang_ == import::Lang::Jp ? 330.0f : 314.0f;
+  const auto row_text = [&](int row) {
+    const std::string* text = lang_tables_.sysmes((0x1Au << 16) | static_cast<u32>(id * 3 + row), lang_);
+    return text ? *text : std::string();
+  };
+  std::u32string target = ui::join_rows({row_text(0)});
+  if (desc_.consum_icon) target = ui::consum_icon_target(std::move(target), import::utf8_to_u32(element_name(id)));
+  std::vector<std::u32string> paragraphs{std::move(target)};
+  if (desc_.status_chance && id > 0 && static_cast<size_t>(id) < tables_->elements.size())
+    paragraphs.push_back(ui::status_chance_line(tables_->elements[static_cast<size_t>(id)], lang_tables_, lang_));
+  paragraphs.push_back(ui::join_rows({row_text(1), row_text(2)}));
+  const auto measure = [&](std::u32string_view str) { return btext_width(1, std::u32string(str)); };
+  std::vector<ui::TextLine> lines;
+  for (const std::u32string& paragraph : paragraphs)
+    if (!paragraph.empty())
+      for (ui::TextLine& line : ui::wrap_spans({{paragraph}}, right - kElemDescInset - text_x, measure)) lines.push_back(std::move(line));
+  desc_text_.show(std::move(lines), kRows);
+  for (int row = 0; row < kRows; ++row) {
+    const size_t index = static_cast<size_t>(desc_text_.top() + row);
+    if (index >= desc_text_.lines().size()) break;
+    std::u32string shown;
+    for (const ui::TextSpan& span : desc_text_.lines()[index]) shown += span.text;
+    btext(1, shown, text_x, static_cast<float>(row * 13 + 0x10), 0x757575);
+  }
+  const float bob = static_cast<float>((tick_count_ / 4) % 5) * 960.0f / 432.0f, arrow_x = (right - 12) * kPs1Px;
+  if (desc_text_.more_above()) add_img(hud_[kHRoll], arrow_x, 11 * kRowScale - bob, kArrowW, kArrowH, 52.0f / 96, 0.5f, 88.0f / 96, 0.0f);
+  if (desc_text_.more_below())
+    add_img(hud_[kHRoll], arrow_x, (0x10 + 13 * kRows) * kRowScale + bob, kArrowW, kArrowH, 52.0f / 96, 0.0f, 88.0f / 96, 0.5f);
 }
 
 // Dopplegang's creature list: a 208 x 96 window at PS1 (0x38, 0x34),

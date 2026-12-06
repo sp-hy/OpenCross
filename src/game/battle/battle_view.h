@@ -70,7 +70,9 @@
 #include "game/battle/versus_link.h"
 #include "import/text.h"
 #include "render/text_batch.h"
+#include "ui/description_text.h"
 #include "ui/ps1_font.h"
+#include "ui/scroll_text.h"
 #include "vfs/vfs.h"
 
 namespace oc::game {
@@ -227,6 +229,8 @@ class BattleView {
   std::optional<VersusBanner> versus_banner() const;
   // Settings rows "Cursor Position" and "Accuracy Selection", pushed by the host every frame.
   void set_menu_options(bool cursor_memory, bool auto_accuracy) { cursor_memory_ = cursor_memory, auto_accuracy_ = auto_accuracy; }
+  // Detail panel tweaks (feature kDetailedDescriptions): the element menu's description window reflows and scrolls its text.
+  void set_description_options(const ui::DescriptionOptions& options) { desc_ = options; }
   // Dev: skip the intro and open a menu as soon as a PC can act (1 element grid, 2 attack chain, 3 element grid -> target selection, 4 cast an element, 5 run, 6 wipe the party).
   void debug_ui(int mode) { debug_ui_ = mode; }
   // Dev hooks that config.* can wire ([Debug] BattleCast=<element id>, BattleFx=0/1).
@@ -1151,6 +1155,8 @@ class BattleView {
   int target_step(int dir) const;
   void build_command_ui();
   void build_element_ui();
+  // The element menu's description window with Detail panel tweaks, its rows from x `text_x`.
+  void element_description(int id, float text_x);
   // Dopplegang (element 238): the creature pick list and the form change. open_dopple: element 238 confirmed on the active PC's grid builds
   // the list and opens the window; apply_form: Battle::transform + the unit's model / scripts / idle (form < 0: back to the character);
   // apply_pip_form: Pip's form change (the unit's kind byte is new: rebind its model).
@@ -1212,6 +1218,15 @@ class BattleView {
   // font); `colour` = PS1 colour word 0x00BBGGRR. Picks the font slot, multiplier, shrink rule and colour helper of the style. Both art
   // modes: only the font files differ (ui::font::FontSet small_ / large_).
   void btext(int flags, const std::u32string& text, float x, float y, u32 colour);
+  // A btext style's font slot and size multiplier (style 0xB8's first-entry shrink aside) and whether the font is the JP one.
+  struct BtextFont {
+    int slot;
+    float mul;
+    bool jp;
+  };
+  BtextFont btext_font(int flags) const;
+  // The PS1 width of one line of `text` in a btext style without a shrink rule, in the RDE fonts.
+  float btext_width(int flags, const std::u32string& text);
   // Canvas units.
   void add_text_op(int slot, std::u32string text, float x, float y, const ui::font::Ink& ink, float scale, int align);
   // cmnmes XLAT of a JP key in the current language.
@@ -1601,6 +1616,10 @@ class BattleView {
   ui::font::FontSet fonts_;
   // Keyboard glyphs after a key press, pad glyphs after pad input.
   bool kb_mode_ = false;
+  // Detail panel tweaks: the element menu's description window, scrolled by line.
+  ui::DescriptionOptions desc_;
+  ui::ScrollText desc_text_;
+  ui::ScrollKeys scroll_keys_;
   struct Tex {
     render::Texture tex;
     render::TexRef set;
@@ -1621,10 +1640,10 @@ class BattleView {
   // HUD art: waku panel base / frame / active frame, gauge cells gg-1 / gg-2, field frame, damage digits, cursor frames, the field ring,
   // the HIT% caption leader (osak), pad / key glyph atlases, the camera icon, the element list plate (win4), the target info window
   // (waku-03), the red cursor diamonds (battle_11), the status icons (battle_34), the window skin halves (battle_04 STP / opaque texels) and
-  // the script window's page / end cursor (battle_86, 8 x 16 PS1 px cells), the seven Chrono Cross colour row dots (16 x 16) and the party
-  // panel's colour status corners (waku-04..09, one per colour index).
+  // the script window's page / end cursor (battle_86, 8 x 16 PS1 px cells), the menu's scroll arrows (menutim_31, Detail panel tweaks), the
+  // seven Chrono Cross colour row dots (16 x 16) and the party panel's colour status corners (waku-04..09, one per colour index).
   enum HudTex { kHWakuBase, kHWaku, kHWakuAct, kHGg1, kHGg2, kHField, kHDigits, kHCursor, kHRing, kHOsak, kHPad, kHCam, kHWin4Base, kHWin4Frame,
-                kHWaku03, kHKeys, kHDiamond, kHStatus, kHSkinSemi, kHSkinOpaque, kHPageCur, kHColourDot, kHWakuColour = kHColourDot + 7,
+                kHWaku03, kHKeys, kHDiamond, kHStatus, kHSkinSemi, kHSkinOpaque, kHPageCur, kHRoll, kHColourDot, kHWakuColour = kHColourDot + 7,
                 kHCount = kHWakuColour + 6 };
   std::array<Tex, kHCount> hud_;
   // 12 cell masks, 208x112 each (elementfield/a01..a12.bmp).

@@ -167,6 +167,10 @@ Nav MainMenu::Impl::poll(const platform::Input& in) {
   nav.page_down = in.key_pressed[SDL_SCANCODE_PAGEDOWN];
   nav.home = in.key_pressed[SDL_SCANCODE_HOME];
   nav.end = in.key_pressed[SDL_SCANCODE_END];
+  if (desc.enabled) {
+    scroll_keys.poll(in);
+    nav.scroll = scroll_keys.step;
+  }
   return nav;
 }
 
@@ -180,6 +184,7 @@ void MainMenu::Impl::open(GameState& state, bool allow_save) {
   closed = false;
   screen = MenuScreen::Main;
   sub = 0;
+  eq_text = el_text = ScrollText{};
   main_cur = gs->option(opt::kCursorMemory) ? mem_cur : 0;
   // A remembered OpenCross row that is gone now: the row in its place, Save/Load.
   if (main_cur == kOcRow && !oc_row()) main_cur = 5;
@@ -379,6 +384,7 @@ void MainMenu::set_oc_page(OcPage page, bool on) {
 }
 void MainMenu::set_collection(const save::Collection* collection) { impl_->collection = collection; }
 void MainMenu::set_records_show_all(bool on) { impl_->records_show_all = on; }
+void MainMenu::set_description_options(const DescriptionOptions& options) { impl_->desc = options; }
 void MainMenu::set_grid_presets(save::Collection* collection, std::function<void()> changed) {
   impl_->preset_store = collection;
   impl_->preset_changed = std::move(changed);

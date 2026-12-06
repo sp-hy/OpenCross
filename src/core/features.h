@@ -50,6 +50,7 @@ constexpr int kModelSources = 5;
 constexpr int kButtonPanel = 6;
 constexpr int kRandomizer = 7;
 constexpr int kFloatingText = 8;
+constexpr int kDetailedDescriptions = 9;
 
 std::span<const Feature> table();
 // nullptr when the build has no such feature. Sections compare case-insensitively.
