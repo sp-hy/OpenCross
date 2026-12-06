@@ -18,8 +18,27 @@
 #include "core/log.h"
 #include "game/game_session.h"
 #include "platform/keymap.h"
+#include "platform/paths.h"
 
 namespace oc::app {
+
+namespace {
+
+// The Floating text addon, in field and versus battles alike: where each kind of floating text shows, and the labels' colours. Its labels
+// are baked from RDE's fonts: off when played from the discs.
+void floating_text_options(const features::Resolved& resolved, game::BattleView::StartOptions& bopt) {
+  if (!resolved.enabled(features::kFloatingText) || platform::disc_mode()) return;
+  for (size_t kind = 0; kind < bopt.float_text.size(); ++kind)
+    bopt.float_text[kind] = static_cast<u8>(resolved.value(features::kFloatingText, game::bfloat::kKindKeys[kind]));
+  bopt.hide_status_messages = resolved.value(features::kFloatingText, "HideStatusMessages") != 0;
+  bopt.hide_steal_messages = resolved.value(features::kFloatingText, "HideStealMessages") != 0;
+  bopt.hide_seal_messages = resolved.value(features::kFloatingText, "HideSealMessages") != 0;
+  bopt.hide_guard_messages = resolved.value(features::kFloatingText, "HideGuardMessages") != 0;
+  for (size_t tone = 0; tone < bopt.float_tones.size(); ++tone)
+    bopt.float_tones[tone] = game::bfloat::swap_rb(static_cast<u32>(resolved.value(features::kFloatingText, game::bfloat::kToneKeys[tone])));
+}
+
+}  // namespace
 
 data::CharNames App::char_names() { return {flow_ready ? &flow.machine().custom_names() : nullptr, &name_tables, lang}; }
 
@@ -33,6 +52,7 @@ FieldBattleArgs App::make_field_battle_args(const game::FieldWorld::BattleReques
     battle_args.bopt.battle_id = rq.battle_id;
     battle_args.bopt.battlefield = versus_next->battlefield;
     battle_args.bopt.versus = versus_next;
+    floating_text_options(features, battle_args.bopt);
     return battle_args;
   }
   // Reproducible fights: the view reads its seed from this variable.
@@ -98,6 +118,7 @@ FieldBattleArgs App::make_field_battle_args(const game::FieldWorld::BattleReques
           if (gstate.available(member.char_id)) bopt.swap_reserve.push_back(member.char_id);
       }
     }
+    floating_text_options(features, bopt);
     if (battle_args.scene == 0x1DD) {
       bopt.duel_names = game::duel_names(gstate, names);
       if (const int relief = gstate.slot.relief(); relief >= 0) bopt.duel_relief = relief;

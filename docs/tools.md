@@ -194,6 +194,9 @@ Source: `src/game/battle/demo_main.cpp`. First non-flag argument = scene (scened
 | `--field` | `<n>` | the scene's own | Battlefield operand (stage `bg_NN`). |
 | `--size` | `<w> <h>` | `1280 960` | Window size; silently clamped to the display and capped by vsync, so it cannot time render-scale cost (section 6.3). |
 | `--sliced` | none | off | Load in 3 ms slices per frame (the field encounter's way); logs the longest slice. |
+| `--floattext` | `<place>` | off | The Floating text addon (`rules/battle.md` section 14): 0 = each kind where the addon puts it by default, 1 = every kind over the unit, 2 = on the party panel, 3 = both. The game's status messages a label repeats are left out, as the addon's default does. |
+| `--statusmsg` | | off | With `--floattext`, keep the game's status, colour seal and guard effect messages (the addon's `HideStatusMessages=0`, `HideSealMessages=0`, `HideGuardMessages=0`). |
+| `--stealmsg` | | off | With `--floattext`, keep a steal's message and its plain `miss!` number (the addon's `HideStealMessages=0`). |
 | `--cam` | none | off | Camera overlay on (F3 / F9 toggle). |
 | `--party` | `a[,b[,c]]` | `0,1,22` | Character ids; slot 0 = the acting PC (it makes `--cast` / `--weapon`). The battle seats the party in this order, so `--caster`, `--casttgt`, `--cast2tgt`, `--ko` and `--recordko` values 0..2 are slots of this list and units alike. |
 | `--swap` | `a[,b...]` | none | Party swap on (`docs/formats/mods.md` section 8): these character ids sit on the bench as the reserve; the command menu gets its Swap row. |
