@@ -1886,7 +1886,7 @@ void test_second_battle_waits() {
     std::vector<int> requests;
     bool pending = false;
     bool system_ready() override { return !pending; }
-    void request_battle(int battle_id, int, int) override {
+    void request_battle(int battle_id, int, int, bool) override {
       requests.push_back(battle_id);
       pending = true;
     }
@@ -1917,6 +1917,65 @@ void test_second_battle_waits() {
   for (int tick = 0; tick < 10; ++tick) vm.tick();
   CHECK_EQ(host.requests.size(), 2);
   CHECK_EQ(vm.var(V(1)), 1);
+}
+
+// C9 reports a story fight (party swap's KeepLineup restores the formation after it); A3 does not, a mod formation's id 0x200 + n too.
+void test_battle_story_flag() {
+  struct StoryHost : TestHost {
+    std::vector<std::pair<int, bool>> requests;
+    void request_battle(int battle_id, int, int, bool scene_op) override { requests.emplace_back(battle_id, scene_op); }
+    bool battle_active() override { return false; }
+  };
+  struct Case {
+    u8 op;
+    int id, want_id;
+    bool want_story;
+  };
+  for (const Case& c : std::array<Case, 3>{{{0xA3, 5, 5, false}, {0xA3, 0x201, 0x201, false}, {0xC9, 6, 0x206, true}}}) {
+    Asm script;
+    const u16 start = script.here();
+    script.raw({c.op}).word(I(c.id)).word(I(0)).word(I(0)).raw({0xFE, 0x10});
+    script.park();
+    StoryHost host;
+    FieldVM vm(host);
+    vm.load(make_module(script, {{}, {{{1, start}}}}));
+    for (int tick = 0; tick < 5; ++tick) vm.tick();
+    CHECK_EQ(host.requests.size(), 1);
+    CHECK_EQ(host.requests[0].first, c.want_id);
+    CHECK_EQ(host.requests[0].second, c.want_story);
+  }
+}
+
+// STOP_EXEC parks the record on its own byte for good (party swap's TelePorterAnywhere reads it: a scene that already ran): the UPDATE
+// does not restart, and a request for the parked slot is ignored rather than run again.
+// FieldVM::slot_parked: entity 1's UPDATE parks (and a request for it is ignored); entity 2's UPDATE shares its code with its talk
+// slot, parked only once the talk has run too; entity 3's UPDATE parks inside a subroutine (the shared call stack is not empty).
+void test_stop_exec_parks() {
+  Asm script;
+  const u16 idle = script.here();
+  script.inc(V(0)).raw({0x3B});
+  const u16 shared = script.here();
+  script.raw({0x3B});
+  const u16 sub = script.here();
+  script.raw({0x3B});
+  const u16 calls = script.here();
+  script.call(sub).stop();
+  TestHost host;
+  FieldVM vm(host);
+  vm.load(make_module(script, {{}, {{{1, idle}}}, {{{1, shared}, {2, shared}}}, {{{1, calls}}}}));
+  for (int tick = 0; tick < 10; ++tick) vm.tick();
+  CHECK_EQ(vm.var(V(0)), 1);
+  CHECK(vm.slot_parked(1, 1));
+  vm.request_script(1, 1, 3);
+  for (int tick = 0; tick < 10; ++tick) vm.tick();
+  CHECK_EQ(vm.var(V(0)), 1);
+  CHECK(vm.slot_parked(1, 1));
+  CHECK(!vm.slot_parked(2, 1));
+  CHECK(vm.start_script(2, 2, 3));
+  for (int tick = 0; tick < 5; ++tick) vm.tick();
+  CHECK(vm.slot_parked(2, 1));
+  CHECK(!vm.slot_parked(3, 1));
+  CHECK(!vm.slot_parked(1, 2));
 }
 
 // The launcher ops (here FE 72) also wait while a message window is open; FE 5B waits for the system gate alone.
@@ -1950,7 +2009,7 @@ void test_skipped_battle() {
     bool skip = true;
     int skipped = 0, requested = 0;
     bool skip_battle(int, bool, int) override { ++skipped; return skip; }
-    void request_battle(int, int, int) override { ++requested; }
+    void request_battle(int, int, int, bool) override { ++requested; }
     bool battle_active() override { return false; }
   };
   for (const bool skip : {true, false}) {
@@ -2240,6 +2299,8 @@ int main() {
   test_skipped_battle();
   test_budget_bonus_and_entry_window();
   test_second_battle_waits();
+  test_battle_story_flag();
+  test_stop_exec_parks();
   test_launcher_gate_waits_for_windows();
   test_screen_ops_and_fe61();
   test_screen_ops_queue_behind_a_pending_screen();

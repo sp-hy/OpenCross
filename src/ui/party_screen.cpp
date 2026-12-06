@@ -456,14 +456,14 @@ std::vector<int> grid_of(const save::SaveSlot& sl) {
 }
 }  // namespace
 
-void PartyScreen::open(const GameState& gs) {
+void PartyScreen::open(const GameState& gs, std::span<const int> held) {
   Impl& impl = *impl_;
   const save::SaveSlot& sl = gs.slot;
   const std::vector<int> grid = grid_of(sl);
   const std::array<int, 3> party = sl.party();
   std::vector<int> locked;
   for (const int character : sl.character_ids())
-    if (sl.char_flag(character, save::kCharLocked)) locked.push_back(character);
+    if (sl.char_flag(character, save::kCharLocked) || std::find(held.begin(), held.end(), character) != held.end()) locked.push_back(character);
   impl.kind = Kind::Party;
   impl.ed.begin(grid, party, locked, impl.reserve_size > 0 ? gs.reserve(impl.reserve_size) : std::vector<int>{});
   impl.reserve_out = impl.ed.reserve();

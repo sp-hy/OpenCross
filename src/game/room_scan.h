@@ -43,7 +43,8 @@ std::vector<std::string> room_stems(const vfs::Vfs& files);
 // The room's field script as the field runs it (subfile 3, decoded, with the room's script corrections applied).
 std::optional<script::FieldScriptModule> load_room_script(const vfs::Vfs& files, std::string_view stem, std::string* error = nullptr);
 // Scans every room of room_stems(), on up to hardware_concurrency threads; the result does not depend on the thread count.
-ScriptScan scan_rooms(const vfs::Vfs& files);
+// `with_char_refs`: script::scan_script's (`occ scan`).
+ScriptScan scan_rooms(const vfs::Vfs& files, bool with_char_refs = false);
 
 // A treasure site: a give of an item, element or key item whose flag some INIT of the room tests, so the room shows it taken when
 // it loads.

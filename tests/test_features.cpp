@@ -100,6 +100,24 @@ void test_resolve() {
   CHECK(has_issue(clamped, "Wild", "outside 1..9") && has_issue(clamped, "Wild", "not a number"));
 }
 
+void test_party_swap_settings() {
+  // Off by default: no Swap command and no Tele-Porter anywhere, whatever the other settings say.
+  const features::Resolved none = features::resolve({}, {});
+  CHECK(!features::party_swap_command(none, true) && !features::tele_porter_anywhere(none));
+  const std::vector<std::pair<std::string, std::string>> others_on = {{"PartySwap.NeedsTelePorter", "0"}, {"PartySwap.TelePorterAnywhere", "1"}};
+  const features::Resolved off = features::resolve({}, others_on);
+  CHECK(!features::party_swap_command(off, true) && !features::tele_porter_anywhere(off));
+  // On with its defaults: Swap only once the Tele-Porter is owned; the Tele-Porter anywhere.
+  const std::vector<std::pair<std::string, std::string>> enabled = {{"PartySwap.Enabled", "1"}};
+  const features::Resolved on = features::resolve({}, enabled);
+  CHECK(!features::party_swap_command(on, false) && features::party_swap_command(on, true) && features::tele_porter_anywhere(on));
+  // A mod turns both off: Swap from the start, the Tele-Porter where the room allows it.
+  const features::Manifest mod = features::parse_manifest("[PartySwap]\nEnabled=1\nNeedsTelePorter=0\nTelePorterAnywhere=0\n");
+  const std::array<features::ModInput, 1> mods = {{{"Swap", &mod}}};
+  const features::Resolved plain = features::resolve(mods, {});
+  CHECK(features::party_swap_command(plain, false) && !features::tele_porter_anywhere(plain));
+}
+
 void test_rooms() {
   // [Rooms] is not a feature: "<id> = <stem>" lines, ids 1000..0x7FFF, a bare stem (lower-cased); bad lines are problems.
   const features::Manifest top = features::parse_manifest(
@@ -160,6 +178,7 @@ int main() {
   test_parse();
   test_table();
   test_resolve();
+  test_party_swap_settings();
   test_rooms();
   test_elements();
   test_variables();

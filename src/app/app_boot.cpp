@@ -620,6 +620,7 @@ void App::init_field() {
   dbg.show_face = config.debug_show_face;
   dbg.show_flags = config.debug_show_flags;
   world.set_debug(dbg);
+  world.set_tele_porter_anywhere(features::tele_porter_anywhere(features));
   if (flow_ready) {
     world.set_game_state(&flow.game_state());
     world.set_custom_names(&flow.machine().custom_names());

@@ -104,8 +104,8 @@ FieldBattleArgs App::make_field_battle_args(const game::FieldWorld::BattleReques
     // The Lynx duel's room keeps the party member the third enemy becomes in this variable.
     bopt.duel_third = world.vm().var(0x1C8);
     // Party swap (a mod's mod.ini): with Reserve slots, the characters in them (slot order); with Reserve=0 every recruited character
-    // outside the party that the party screen may show (not excluded by FE 60).
-    bopt.party_swap = features.enabled(features::kPartySwap);
+    // outside the party that the party screen may show (not excluded by FE 60). NeedsTelePorter: no Swap before the Tele-Porter is owned.
+    bopt.party_swap = features::party_swap_command(features, gstate.has_key_item(1));
     if (bopt.party_swap) {
       const auto benched = [&](int char_id) {
         return std::any_of(bopt.bench.begin(), bopt.bench.end(), [&](const battle::PartyMember& member) { return member.char_id == char_id; });
@@ -163,6 +163,7 @@ void App::start_field_battle() {
     battle.begin_transition(ctx, fb_last_n >= 0 && fb_anchor ? fb_anchor : render::TexRef{}, strip_clock);
     battle_in_field = true;
     battle_scene = scene;
+    battle_story = rq.story;
     battle_tuning = bopt.enemy_tuning;
     ++battle_starts;
     versus_running = bopt.versus.has_value();
@@ -210,7 +211,7 @@ bool App::start_versus_battle(game::BattleView::VersusSetup setup, std::unique_p
   versus_next = std::move(setup);
   // The boss theme (flag 0x40) through the field's own request: the encounter effect, the load, the swirl. A network battle's theme
   // already plays from the versus screen on.
-  world.request_battle(0, battlefield, kVersusBattleFlags);
+  world.request_battle(0, battlefield, kVersusBattleFlags, false);
   return true;
 }
 
@@ -285,9 +286,10 @@ void App::finish_field_battle(bool after_results) {
     game::apply_battle_result(world.game_state(), tables, *battle.battle(), &progress);
     world.game_state().slot.set_growth_progress(static_cast<u32>(progress));
   }
-  // Party swap: the formation comes back unless the mods keep the lineup the battle ended with. The Relief Charm's member stood in for
-  // Serge when he is in the party and it is not (make_field_battle_args).
-  if (written_back && features.value(features::kPartySwap, "KeepLineup") != 0) {
+  // Party swap: the formation comes back unless the mods keep the lineup the battle ended with, and always after a story fight: the
+  // scene that started it goes on with the party it set (rules/battle.md 11). The Relief Charm's member stood in for Serge when he is in
+  // the party and it is not (make_field_battle_args).
+  if (written_back && !battle_story && features.value(features::kPartySwap, "KeepLineup") != 0) {
     const std::vector<int> saved = world.game_state().party();
     const int relief = world.game_state().slot.relief();
     const bool stood_in = relief >= 0 && std::find(saved.begin(), saved.end(), 0) != saved.end() && std::find(saved.begin(), saved.end(), relief) == saved.end();

@@ -160,7 +160,7 @@ bool FieldWorld::skip_model_swap(int ent) {
   return platform::cheats().no_encounters && game::model_swap_skipped(map_id_, ent, [this](unsigned var) { return game::story_byte_from_vars(vm_.variables(), var); });
 }
 
-void FieldWorld::request_battle(int battle_id, int field, int flags) {
+void FieldWorld::request_battle(int battle_id, int field, int flags, bool scene_op) {
   // A scene id (0x200 + scene) from a mod's script is that mod's own: [Formations] of the running room's owner.
   if (battle_id >= 0x200 && handoff_.battle_state == BattleState::None) {
     const std::string owner = room_owners_ ? room_owners_->owner(room_name()) : std::string();
@@ -168,12 +168,12 @@ void FieldWorld::request_battle(int battle_id, int field, int flags) {
       battle_id = 0x200 + static_cast<int>(*scene);
     else log::warn("field: battle {:#x} names no formation (the room owner's own ids)", battle_id);
   }
-  request_engine_battle(battle_id, field, flags);
+  request_engine_battle(battle_id, field, flags, scene_op);
 }
 
-void FieldWorld::request_engine_battle(int battle_id, int field, int flags) {
+void FieldWorld::request_engine_battle(int battle_id, int field, int flags, bool story) {
   if (handoff_.battle_state != BattleState::None) return;
-  handoff_.battle_req = {battle_id, field, flags};
+  handoff_.battle_req = {battle_id, field, flags, story};
   // A3 / C9 handler: unless flag 1 (C9: keep the field music) the field song is suspended at once
   // - the encounter effect plays over silence and its own SFX; then the anchor entity is FE 70's entity (else the leader) and the
   // 'enct' task starts.

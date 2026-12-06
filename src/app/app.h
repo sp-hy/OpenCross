@@ -788,6 +788,8 @@ class App {
   // results_shown: the standalone [Debug] Battle opens the screen once; battle_scene: scene of the running field encounter.
   bool results_shown = false;
   int battle_scene = -1;
+  // The running field battle is a story fight: started by C9 BATTLE_200 (BattleRequest::story), not by A3 BATTLE.
+  bool battle_story = false;
   // [Debug] SkipBattles: the battles this controlled run skipped so far (the next takes that index of the list); a restart clears it.
   size_t skipped_battles = 0;
   // The randomizer's tuning of the running field encounter (a retry starts the same scene with it).
