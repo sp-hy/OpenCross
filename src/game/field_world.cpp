@@ -154,7 +154,7 @@ void FieldWorld::set_art_mode(bool hd, bool force) {
   }
 }
 
-bool FieldWorld::chip2_layers() const { return hd_ || (files_ && files_->enhanced()); }
+bool FieldWorld::chip2_layers() const { return hd_ || (files_ && files_->mod_gives_under("hd/map/mapbin/", ".chip2")); }
 
 void FieldWorld::swap_art() {
   // Room art (layers, room-model meshes / pages, effect sprite pixels) from the other file set, in place.

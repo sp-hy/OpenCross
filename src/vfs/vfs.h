@@ -93,6 +93,10 @@ class Vfs {
   // The mod's loose file on disk when `path` resolves to one through the active overlay (never a member of a packed mod), so
   // big files (movies) can be streamed instead of read whole.
   std::optional<std::filesystem::path> loose_file(std::string_view path) const;
+  // Whether an active mod gives the file at the logical `path` (lower case, '/').
+  bool mod_gives(std::string_view path) const;
+  // Whether an active mod gives a file whose logical path starts with `prefix` and ends with `suffix`.
+  bool mod_gives_under(std::string_view prefix, std::string_view suffix) const;
 
   // Member names of one shipped archive ("cdrom", "hd", ...), in the backend's order (RDE: archive order). Empty if the archive is
   // absent. Mod path resolution matches against these; a mod replaces members but never adds any.

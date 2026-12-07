@@ -640,20 +640,22 @@ void RoomView::set_layer_mask(u32 mask) {
   layer_mask_ = mask;
 }
 
-// RDE ships a chip2 for nearly every room, so a missing one is worth a warning there; on the PS1 discs only a mod gives one.
+// RDE ships a chip2 for nearly every room, so a missing one is worth a warning in HD art; elsewhere only a mod gives one.
 void RoomView::no_chip2(const std::string& why) const {
-  if (files_ && files_->has_archive("hd")) log::warn("room {}: {}", name_, why);
+  if (files_ && files_->hd_mode()) log::warn("room {}: {}", name_, why);
   else log::debug("room {}: {}", name_, why);
 }
 
+// Outside HD art (the original art, the PS1 discs) only an active mod's chip2 counts, never RDE's own.
 std::optional<import::Chip2> RoomView::read_chip2(const vfs::Vfs& files, const std::string& room, std::string* err) {
+  const std::string path = "hd/map/mapbin/" + room + ".chip2";
   std::optional<Bytes> file;
-  {
+  if (files.hd_mode() || files.mod_gives(path)) {
     ScopedTimer timer("room: chip2 zip read");
-    file = files.read("hd/map/mapbin/" + room + ".chip2");
+    file = files.read(path);
   }
   if (!file) {
-    *err = "no HD background (hd/map/mapbin/" + room + ".chip2), using 1x";
+    *err = "no HD background (" + path + "), using 1x";
     return std::nullopt;
   }
   ScopedTimer timer("room: chip2 parse");

@@ -1,5 +1,6 @@
 #include "vfs/vfs.h"
 
+#include <algorithm>
 #include <cctype>
 #include <fstream>
 #include <map>
@@ -204,6 +205,12 @@ std::optional<std::filesystem::path> Vfs::loose_file(std::string_view path) cons
   std::error_code ec;
   if (!std::filesystem::is_regular_file(it->second.file, ec)) return std::nullopt;
   return it->second.file;
+}
+
+bool Vfs::mod_gives(std::string_view path) const { return overlay()->files.contains(std::string(path)); }
+
+bool Vfs::mod_gives_under(std::string_view prefix, std::string_view suffix) const {
+  return std::ranges::any_of(overlay()->files, [&](const auto& entry) { return entry.first.starts_with(prefix) && entry.first.ends_with(suffix); });
 }
 
 bool Vfs::has_textures() const { return !overlay()->textures.empty(); }

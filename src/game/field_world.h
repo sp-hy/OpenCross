@@ -994,7 +994,8 @@ class FieldWorld final : public script::FieldHost {
   void prefetch_sourced_model(const std::string& key);
   // set_art_mode on a loaded room: art from the other file set, simulation state untouched
   void swap_art();
-  // Whether rooms draw their chip2 background: in HD art, and in Modded art, where on the PS1 discs only a mod's chip2 gives one.
+  // Whether rooms draw their chip2 background: in HD art, and in any art mode an active mod gives chip2 files in (only a mod's chip2 is
+  // read outside HD art, RoomView::read_chip2).
   bool chip2_layers() const;
   std::shared_ptr<ModelHandle> character_model(int char_id);
   // The field model of a character mods add by name when its mod ships one (fieldobj/player/<name>/<name>.obj) and the character is in

@@ -133,15 +133,16 @@ struct KeyItemPopup::Impl {
   }
   // The panel's skin sheet (as DialogueBox::load_skin): HD hd/window/wNN.png (bilinear); original art the PS1
   // sheet cdrom/map/window/wN.tim (from cdrom.dat, nearest) - the same layout at 1/4 size, so the panel's normalised UVs address the
-  // same pieces.
+  // same pieces. In original art an active mod's wNN.png stands in for the PS1 sheet.
   Pic* skin_pic() {
-    const int key = std::clamp(skin, 0, 15) + (hd ? 0 : 16);
-    if (skin_loaded == key && skin_generation == vfs->generation()) return skin_tex.get();
     static constexpr int kNn[16] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17};
     const int sheet = kNn[std::clamp(skin, 0, 15)];
-    if (hd) {
-      char path[32];
-      std::snprintf(path, sizeof path, "hd/window/w%02d.png", sheet);
+    char path[32];
+    std::snprintf(path, sizeof path, "hd/window/w%02d.png", sheet);
+    const bool png = hd || vfs->mod_gives(path);
+    const int key = std::clamp(skin, 0, 15) + (png ? 0 : 16);
+    if (skin_loaded == key && skin_generation == vfs->generation()) return skin_tex.get();
+    if (png) {
       skin_tex = load(path);
     } else {
       skin_tex = from_rgba(ps1win::skin(*vfs, sheet));

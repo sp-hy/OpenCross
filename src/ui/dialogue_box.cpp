@@ -153,17 +153,17 @@ bool DialogueBox::init(render::GpuContext& ctx, const vfs::Vfs& vfs, render::Spr
 // Skin texture index 0..15 (= sheet N 1..15, 17). HD: hd/window/wNN.png (512 x 384, bilinear, 0x5B3500). Original art: the PS1 sheet
 // cdrom/map/window/wN.tim (8 bpp 128 x 96, read from cdrom.dat: RDE's cdrom2 copies are blank), nearest. wNN.png is a 4x redraw of
 // wN.tim (same layout: per texel alpha agreement 0.98-1.0 over w1 w4 w5 w8 w14 w17), so the frame model's normalised UVs address the
-// same pieces in both.
+// same pieces in both. In original art an active mod's wNN.png stands in for the PS1 sheet (RDE's own stays HD art only).
 bool DialogueBox::load_skin(int index) {
   if (!vfs_ || !ctx_ || !sprites_) return false;
   static constexpr int kNn[16] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17};
   index = std::clamp(index, 0, 15);
-  const bool hd = mode_ == ArtMode::Hd;
+  char name[32];
+  std::snprintf(name, sizeof name, "hd/window/w%02d.png", kNn[index]);
+  const bool hd = mode_ == ArtMode::Hd || vfs_->mod_gives(name);
   u32 w = 0, h = 0;
   std::vector<u8> px;
   if (hd) {
-    char name[32];
-    std::snprintf(name, sizeof name, "hd/window/w%02d.png", kNn[index]);
     auto png = vfs_->read(name);
     render::DecodedImage img;
     if (!png || !render::decode_image(*png, img)) return false;
