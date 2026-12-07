@@ -210,6 +210,7 @@ class RoomView {
   bool upload_set(Item& item, bool hd, const std::vector<u8>& px);
   static std::optional<import::Chip2> read_chip2(const vfs::Vfs& files, const std::string& room, std::string* err);
   void ensure_hd();
+  void no_chip2(const std::string& why) const;
   // Phase accumulator for the debug timing log (set only while ensure_hd runs).
   double* hd_upload_ms_ = nullptr;
   std::future<Chip2Result> chip2_future_;

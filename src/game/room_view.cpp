@@ -352,7 +352,7 @@ bool RoomView::load(std::string_view name) {
   if (prep->chip2_done) {
     chip2_ = std::move(prep->chip2.first);
     if (!chip2_) {
-      log::warn("room {}: {}", name_, prep->chip2.second);
+      no_chip2(prep->chip2.second);
       hd_failed_ = true;
     }
   } else {
@@ -640,6 +640,12 @@ void RoomView::set_layer_mask(u32 mask) {
   layer_mask_ = mask;
 }
 
+// RDE ships a chip2 for nearly every room, so a missing one is worth a warning there; on the PS1 discs only a mod gives one.
+void RoomView::no_chip2(const std::string& why) const {
+  if (files_ && files_->has_archive("hd")) log::warn("room {}: {}", name_, why);
+  else log::debug("room {}: {}", name_, why);
+}
+
 std::optional<import::Chip2> RoomView::read_chip2(const vfs::Vfs& files, const std::string& room, std::string* err) {
   std::optional<Bytes> file;
   {
@@ -668,7 +674,7 @@ void RoomView::ensure_hd() {
     chip2_ = read_chip2(*files_, name_, &err);
   }
   if (!chip2_) {
-    log::warn("room {}: {}", name_, err);
+    no_chip2(err);
     return;
   }
   // Compose on worker threads (a sliding window bounds the memory of finished-but-not-uploaded 4x images); the GPU

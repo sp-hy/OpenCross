@@ -10,12 +10,16 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <memory>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 #include "import/text.h"
 
+#include "vfs/backend.h"
 #include "vfs/mod_archive.h"
 #include "vfs/mods.h"
 #include "vfs/vfs.h"
@@ -147,6 +151,23 @@ static std::string rar5_file(const std::string& name, const std::string& data) {
   put_vint(body, 0);
   return out + header(body);
 }
+
+// The game files as the PS1 discs serve them: cdrom only, one room.
+class CdromOnly final : public vfs::Backend {
+ public:
+  bool has_archive(std::string_view archive) const override { return archive == "cdrom"; }
+  bool contains(std::string_view archive, const std::string& member, int) const override { return archive == "cdrom" && member == kRoom; }
+  std::optional<Bytes> read(std::string_view archive, const std::string& member, int disc) const override {
+    if (!contains(archive, member, disc)) return std::nullopt;
+    return Bytes{1};
+  }
+  std::vector<std::string> list(std::string_view archive) const override {
+    return archive == "cdrom" ? std::vector<std::string>{kRoom} : std::vector<std::string>{};
+  }
+
+ private:
+  static constexpr const char* kRoom = "map/mapbin/alu_a01f.bin";
+};
 
 static const vfs::Mod* find_mod(const vfs::ModManager& mods, const std::string& name) {
   for (const vfs::Mod& mod : mods.mods())
@@ -628,6 +649,26 @@ int main() {
     }
     CHECK(row(27, 1) == "beta edited" && row(27, 0) == "game line");
     import::set_text_mods({});
+  }
+
+  // Over a backend with only cdrom (the PS1 discs) a loose chip2 still finds its room, and the Modded overlay serves it.
+  {
+    const fs::path disc_mods = tmp / "disc_mods";
+    fs::create_directories(disc_mods / "Backgrounds");
+    std::ofstream(disc_mods / "Backgrounds" / "alu_a01f.chip2", std::ios::binary) << "chip2";
+    std::ofstream(disc_mods / "Backgrounds" / "nowhere.chip2", std::ios::binary) << "chip2";
+    vfs::Vfs disc_files;
+    disc_files.open(std::make_unique<CdromOnly>(), tmp);
+    vfs::ModManager disc_mod_list;
+    disc_mod_list.scan(disc_files, disc_mods, {{"Backgrounds", true, vfs::ModLoadOn::Modded}});
+    const vfs::Mod* backgrounds = find_mod(disc_mod_list, "Backgrounds");
+    CHECK(backgrounds && backgrounds->files.size() == 1 && backgrounds->unmatched.size() == 1);
+    CHECK(backgrounds && !backgrounds->files.empty() && backgrounds->files[0].target == "hd/map/mapbin/alu_a01f.chip2");
+    disc_mod_list.apply(disc_files, vfs::ModArt::Sd);
+    CHECK(!disc_files.read("hd/map/mapbin/alu_a01f.chip2") && !disc_files.enhanced());
+    disc_mod_list.apply(disc_files, vfs::ModArt::Modded);
+    const auto chip2 = disc_files.read("hd/map/mapbin/alu_a01f.chip2");
+    CHECK(chip2 && std::string(chip2->begin(), chip2->end()) == "chip2" && disc_files.enhanced());
   }
 
   fs::remove_all(tmp, ec);

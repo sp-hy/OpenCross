@@ -139,7 +139,7 @@ void FieldWorld::set_art_mode(bool hd, bool force) {
     menu_bodies_.clear();
     worn_models_.clear();
   }
-  if (!changed || !initialised_ || !view_.loaded()) view_.set_art_mode(hd);
+  if (!changed || !initialised_ || !view_.loaded()) view_.set_art_mode(chip2_layers());
   const ui::ArtMode mode = hd ? ui::ArtMode::Hd : ui::ArtMode::Original;
   // Art-only swap: skin, portrait and fonts change live; an open window keeps its message, typewriter position and choice.
   dialogue_mode_pending_ = false;
@@ -154,9 +154,11 @@ void FieldWorld::set_art_mode(bool hd, bool force) {
   }
 }
 
+bool FieldWorld::chip2_layers() const { return hd_ || (files_ && files_->enhanced()); }
+
 void FieldWorld::swap_art() {
   // Room art (layers, room-model meshes / pages, effect sprite pixels) from the other file set, in place.
-  view_.reload_art(hd_);
+  view_.reload_art(chip2_layers());
   room_prepared_.clear();
   // Models: rebuild every one an entity shows and hand it over without touching the playback state. Unused cache entries are dropped
   // (built again on first use).

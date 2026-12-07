@@ -1,6 +1,8 @@
 #pragma once
 // Room importer: <room>.bin + <room>.ctd (+ .prd listed only) -> assets::RoomScene.
 // Nothing here throws across the API; failures come back as std::nullopt plus a message.
+#include <array>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -41,6 +43,28 @@ std::optional<assets::RoomScene> load_room(std::string_view name, ByteSpan bin, 
 // Only the room's models (RoomScene::models, their texture pages cut from the room's VRAM): the .bin / .ctd read without the layers,
 // script or effects, for a model shown in another room.
 std::optional<std::vector<assets::RoomModelHeader>> load_room_models(ByteSpan bin, ByteSpan ctd, std::string* error = nullptr);
+// A fingerprint of what a room's background tiles are drawn from: the CLUT rows, the decoded tile records and the .ctd. Rooms with equal
+// keys draw the same 1x texels from every chip2 key (RoomScene::tile_key). nullopt: not a room .bin.
+std::optional<u64> room_tile_key(ByteSpan bin, ByteSpan ctd);
+// The 1x art a room's tiles draw from one chip2 key: 16 x 16 palette indices and their BGR555 colours, row-major.
+struct RoomTileArt {
+  std::array<u8, 256> indices{};
+  std::array<u16, 256> colours{};
+};
+// One tile of a room's background: its layer, group, screen position and the chip2 key (Chip2::key) its art comes from.
+struct RoomTilePlace {
+  u32 layer = 0;
+  u8 group = 0;
+  s16 x = 0, y = 0;
+  u32 key = 0;
+};
+// A room's background art: every tile in record order and the art of each chip2 key they use; the room's own fixes are not applied.
+struct RoomTiles {
+  std::vector<RoomTilePlace> places;
+  std::map<u32, RoomTileArt> art;
+};
+// nullopt with `error` set when the files do not import.
+std::optional<RoomTiles> room_tiles(ByteSpan bin, ByteSpan ctd, std::string* error = nullptr);
 // A fingerprint of what a room's built art comes from: the .ctd and every .bin subfile but the ones a script, walk mesh or zone edit
 // changes (zones, script, walk triangles / vertices, walk attributes, dialogue). Equal keys: the backgrounds, palettes, camera and room
 // models are the same (an editor's reload of an edited room keeps its built art). nullopt: not a room .bin.

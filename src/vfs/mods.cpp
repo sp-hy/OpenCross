@@ -79,6 +79,18 @@ Index build_index(const Vfs& vfs) {
       idx.by_name[comps.back()].push_back(std::move(comps));
     }
   }
+  // Without hd.dat (the PS1 discs) a mod's chip2 is still a room's background: every room the game names has its chip2 name.
+  if (!idx.archives.contains("hd")) {
+    std::vector<std::vector<std::string>> chip2s;
+    for (const auto& [name, paths] : idx.by_name) {
+      if (!name.ends_with(".bin")) continue;
+      for (const std::vector<std::string>& comps : paths)
+        if (comps.size() == 4 && comps[0] == "cdrom" && comps[1] == "map" && comps[2] == "mapbin")
+          chip2s.push_back({"hd", "map", "mapbin", name.substr(0, name.size() - 4) + ".chip2"});
+    }
+    if (!chip2s.empty()) idx.folders.insert({"hd", "hd/map", "hd/map/mapbin"});
+    for (std::vector<std::string>& comps : chip2s) idx.by_name[comps.back()].push_back(std::move(comps));
+  }
   return idx;
 }
 

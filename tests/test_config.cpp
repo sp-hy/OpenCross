@@ -240,8 +240,11 @@ int main() {
     CHECK(load_text("[Disc]\nRegion=usa\n").disc_region == "usa");
     CHECK(load_text("[Disc]\nRegion=jp\n").disc_region == "jp");
     CHECK(load_text("[Disc]\nRegion=pal\n").disc_region.empty());
+    CHECK(source_defaults.disc_art_mode == ArtMode::Original);
+    CHECK(load_text("[Disc]\nArtMode=modded\n").disc_art_mode == ArtMode::Modded);
+    CHECK(load_text("[Disc]\nArtMode=hd\n").disc_art_mode == ArtMode::Original);
     Config discs = load_text("[Paths]\nSource=disc\nDisc1=D:\\Games\\Chrono Cross (Disc 1).cue\nDisc2=D:\\Games\\Chrono Cross (Disc 2).chd\n"
-                             "DiscDir=..\\images\n[Disc]\nRegion=usa\n");
+                             "DiscDir=..\\images\n[Disc]\nRegion=usa\nArtMode=modded\n");
     CHECK(discs.disc1 == "D:\\Games\\Chrono Cross (Disc 1).cue" && discs.disc2 == "D:\\Games\\Chrono Cross (Disc 2).chd");
     CHECK(discs.disc_dir == "..\\images");
     const std::filesystem::path out = std::filesystem::temp_directory_path() / "oc_test_config_disc.ini";
@@ -252,8 +255,8 @@ int main() {
     text << std::ifstream(out, std::ios::binary).rdbuf();
     std::filesystem::remove(out);
     CHECK(reloaded.source == DataSource::Disc && reloaded.disc1 == discs.disc1 && reloaded.disc2 == discs.disc2);
-    CHECK(reloaded.disc_dir == discs.disc_dir && reloaded.disc_region == "usa");
-    CHECK(text.str().find("[Disc]\nRegion=usa\n") != std::string::npos);
+    CHECK(reloaded.disc_dir == discs.disc_dir && reloaded.disc_region == "usa" && reloaded.disc_art_mode == ArtMode::Modded);
+    CHECK(text.str().find("[Disc]\nRegion=usa\nArtMode=modded\n") != std::string::npos);
     const std::filesystem::path blank = std::filesystem::temp_directory_path() / "oc_test_config_disc_blank.ini";
     CHECK(source_defaults.save(blank));
     std::stringstream blank_text;

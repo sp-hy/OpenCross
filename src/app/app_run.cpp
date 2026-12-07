@@ -48,9 +48,10 @@ void App::run() {
       update_loop_speed(frame_dt);
       loop_speed.field = field_stepper.advance(frame_dt * loop_speed.field_factor);
     }
-    // The art mode cycles SD -> HD -> Modded -> SD (also in the options window); disc mode has only the classic art.
-    if (input.key_pressed[SDL_SCANCODE_F6] && !platform::disc_mode()) {
-      config.art_mode = config.art_mode == platform::ArtMode::Original ? platform::ArtMode::Hd
+    // The art mode cycles SD -> HD -> Modded -> SD (also in the options window); disc mode has no HD art: SD -> Modded -> SD.
+    if (input.key_pressed[SDL_SCANCODE_F6]) {
+      const bool disc = platform::disc_mode();
+      config.art_mode = config.art_mode == platform::ArtMode::Original ? (disc ? platform::ArtMode::Modded : platform::ArtMode::Hd)
                         : config.art_mode == platform::ArtMode::Hd     ? platform::ArtMode::Modded
                                                                        : platform::ArtMode::Original;
       save_config();

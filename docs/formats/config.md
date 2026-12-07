@@ -298,6 +298,7 @@ The Cheats tab's Story, Normal, Hard and Very Hard buttons set the three difficu
 | Key | Default | Values / clamp | Meaning |
 |---|---|---|---|
 | `Region` | empty | empty, `jp`, `usa` | The PS1 build played when disc images of both regions are found; empty = not chosen yet: the version picker asks at boot and writes the answer here. Any other value reads as empty. |
+| `ArtMode` | `original` | `original modded` | The art mode of disc mode, in place of `[Video] ArtMode` (which keeps the RDE install's): the discs' art, or that art with the mods (`docs/architecture.md` 3.7). F6 and the Graphics tab switch it while playing from the discs. `classic` reads as `original`; any other value reads as `original` and logs a warning. |
 
 ## 3. Player and first-launch defaults
 

@@ -18,6 +18,7 @@ add_library(oc_import STATIC
   script_fixes.cpp
   chip2.h
   chip2.cpp
+  chip2_remap.inc
   model.h
   model.cpp
   gltf.h

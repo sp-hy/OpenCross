@@ -105,6 +105,8 @@ struct RoomPrdEntry {
 struct RoomScene {
   std::string name;
   RoomCamera camera;
+  // import::room_tile_key: what the background tiles are drawn from (equal keys = equal 1x texels for every chip2 key).
+  u64 tile_key = 0;
   u32 clut_rows = 0;
   std::vector<RoomLayer> layers;
   WalkMesh walk;

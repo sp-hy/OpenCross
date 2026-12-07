@@ -8,6 +8,8 @@
 #include <utility>
 #include <vector>
 
+#include "platform/paths.h"
+
 namespace oc::platform {
 
 // Sections of key=value pairs, in file order. ';' and '#' start comment lines. Comments are not preserved on save.
@@ -35,8 +37,9 @@ class Ini {
 
 // [Video] ArtMode: hd | original | modded (= HD art + the mods in <GameDir>\mods).
 enum class ArtMode { Hd, Original, Modded };
-// Every mode but Original draws RDE's HD assets (Modded = HD + the mod overlay in the VFS).
-inline bool art_is_hd(ArtMode mode) { return mode != ArtMode::Original; }
+// Every mode but Original draws RDE's HD assets (Modded = HD + the mod overlay in the VFS). The PS1 discs have no HD assets: there
+// Modded is the original art + the mod overlay.
+inline bool art_is_hd(ArtMode mode) { return mode != ArtMode::Original && !disc_mode(); }
 
 // The aspect ratios the Display section offers, and whether a w x h size has one (3.5 % tolerance: 16:10 = 8:5, 21:9 takes the
 // 2560 x 1080 (64:27) and 3440 x 1440 (43:18) ultrawides, 32:9 the 3840 x 1080 / 5120 x 1440 super-ultrawides).
@@ -298,6 +301,8 @@ struct Config {
   std::string disc2;
   std::string disc_dir;
   std::string disc_region;
+  // [Disc] ArtMode: the art mode of disc mode, original | modded ([Video] ArtMode stays the RDE install's).
+  ArtMode disc_art_mode = ArtMode::Original;
   std::string aspect = "4:3";
   int width = 1280;
   int height = 960;

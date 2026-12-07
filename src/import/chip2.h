@@ -2,6 +2,7 @@
 // RDE HD field backgrounds (.chip2).
 // File = u16 key_table[65536] then 64x64 BGR555 tiles, one per original 16x16 tile (4x per axis), tile index >= 16.
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -31,12 +32,30 @@ struct Chip2 {
   const u16* tile(u32 index) const { return &pixels[(static_cast<size_t>(index) - kChip2FirstTile) * 4096]; }
 };
 
+// A chip2 key the tiles of a room draw from other art than RDE's room of that name (the USA build's rooms): `from` is the key the room's
+// tile uses, `to` the key of RDE's room holding the same 1x texels, or kChip2NoTile when RDE's room has none (the tile is drawn upscaled).
+struct Chip2KeyPair {
+  u32 from = 0;
+  u32 to = 0;
+};
+constexpr u32 kChip2NoTile = 0xFFFFFFFF;
+// The built-in remap of the room with this tile key (assets::RoomScene::tile_key), sorted by `from`; empty for a room drawn like RDE's.
+std::span<const Chip2KeyPair> chip2_remap(u64 tile_key);
+// The rooms the built-in remap covers, sorted by tile key: their pairs are the remap's [first, first + count).
+struct Chip2RoomRemap {
+  u64 tile_key = 0;
+  u32 first = 0;
+  u32 count = 0;
+};
+std::span<const Chip2RoomRemap> chip2_remap_rooms();
+
 // Validates: size is a multiple of 0x2000 and >= 0x20000, every non-zero table entry is a valid tile index.
 std::optional<Chip2> parse_chip2(ByteSpan file, std::string* error = nullptr);
 
 // Composes one (layer, group) of `room` at 4x. Same bbox as the 1x group image; the result has x, y in 1x room
 // coordinates (as the 1x image) and width/height multiplied by 4. Tiles with no chip2 entry are filled from the 1x
-// image (nearest, 4x). `tiles`/`miss` (optional) receive the tile count and the number that fell back.
+// image (nearest, 4x); the room's built-in remap (chip2_remap) applies. `tiles`/`miss` (optional) receive the tile count and the
+// number that fell back.
 // `blend` selects the image kind (RoomGroupImage::blend); the HD tiles decide which texels belong to it, so the kind may hold
 // texels that its 1x image lacks. nullopt when the layer/group does not exist.
 std::optional<assets::RoomGroupImage> compose_hd_group(const assets::RoomScene& room, u32 layer, u32 group,

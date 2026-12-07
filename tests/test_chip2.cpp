@@ -1,7 +1,8 @@
-// Synthetic .chip2 (key table + 2 tiles): lookup, validation, the 4x composition of one tile with a 1x fallback, and a
-// semi-transparent tile whose HD texels split differently from its 1x texels.
+// Synthetic .chip2 (key table + 2 tiles): lookup, validation, the 4x composition of one tile with a 1x fallback, a
+// semi-transparent tile whose HD texels split differently from its 1x texels, and the built-in remap of the rooms whose art moved.
 #include <algorithm>
 #include <cstdio>
+#include <optional>
 
 #include "import/chip2.h"
 
@@ -127,6 +128,65 @@ int main() {
   CHECK(semi_opaque->rgba[1] == 255 && semi_opaque->rgba[3] == 255);
   CHECK(semi_opaque->rgba[(64 * 63 + 63) * 4 + 3] == 255);
   CHECK(std::ranges::none_of(semi_additive->rgba, [](u8 value) { return value != 0; }));
+
+  // The built-in remap: rooms sorted by tile key, each room's pairs sorted by the key they remap, every target a table key or no tile.
+  const auto rooms = import::chip2_remap_rooms();
+  CHECK(!rooms.empty());
+  for (size_t i = 0; i < rooms.size(); ++i) {
+    CHECK(i == 0 || rooms[i - 1].tile_key < rooms[i].tile_key);
+    const auto pairs = import::chip2_remap(rooms[i].tile_key);
+    CHECK(pairs.size() == rooms[i].count && !pairs.empty());
+    for (size_t k = 0; k < pairs.size(); ++k) {
+      CHECK(k == 0 || pairs[k - 1].from < pairs[k].from);
+      CHECK(pairs[k].from != pairs[k].to && pairs[k].from < import::kChip2TableEntries);
+      CHECK(pairs[k].to == import::kChip2NoTile || pairs[k].to < import::kChip2TableEntries);
+    }
+  }
+
+  // A tile of a remapped room draws the chip2 tile of the key its art moved to; a key remapped to no tile falls back to the 1x art.
+  if (!rooms.empty()) {
+    const auto pairs = import::chip2_remap(rooms[0].tile_key);
+    const auto moved = std::ranges::find_if(pairs, [](const import::Chip2KeyPair& pair) { return pair.to != import::kChip2NoTile; });
+    const auto dropped = std::ranges::find_if(pairs, [](const import::Chip2KeyPair& pair) { return pair.to == import::kChip2NoTile; });
+    CHECK(moved != pairs.end());
+    const auto tile_of = [](u32 key) {
+      assets::RoomTile tile;
+      tile.clut = static_cast<u8>((key / 2048) * 8);
+      tile.v = static_cast<u8>(((key / 128) % 16) * 16);
+      tile.u = static_cast<u16>((key % 128) * 8);
+      return tile;
+    };
+    if (moved != pairs.end()) {
+      Bytes moved_bytes(0x20000 + 0x2000, 0);
+      put16(moved_bytes, 2 * moved->to, 16);
+      for (int i = 0; i < 4096; ++i) put16(moved_bytes, 0x20000 + 2 * static_cast<size_t>(i), 0x001F);
+      const auto moved_chip = import::parse_chip2(moved_bytes);
+      CHECK(moved_chip.has_value());
+      assets::RoomScene moved_room;
+      moved_room.tile_key = rooms[0].tile_key;
+      assets::RoomLayer moved_layer;
+      moved_layer.tiles = {tile_of(moved->from)};
+      if (dropped != pairs.end()) {
+        assets::RoomTile second = tile_of(dropped->from);
+        second.x = 16;
+        moved_layer.tiles.push_back(second);
+      }
+      assets::RoomGroupImage area;
+      area.width = 32;
+      area.height = 16;
+      area.rgba.assign(32 * 16 * 4, 0);
+      moved_layer.groups = {area};
+      moved_room.layers.push_back(moved_layer);
+      u32 seen = 0, missed = 0;
+      const auto moved_hd = moved_chip ? import::compose_hd_group(moved_room, 0, 0, *moved_chip, &seen, &missed) : std::nullopt;
+      CHECK(moved_hd && moved_hd->rgba[(128 * 1 + 1) * 4] == 255);
+      CHECK(missed == (dropped != pairs.end() ? 1u : 0u));
+      moved_room.tile_key = rooms[0].tile_key + 1;
+      const bool other_room = import::chip2_remap(moved_room.tile_key).empty();
+      const auto unmapped = moved_chip ? import::compose_hd_group(moved_room, 0, 0, *moved_chip, &seen, &missed) : std::nullopt;
+      CHECK(!other_room || (unmapped && unmapped->rgba[(128 * 1 + 1) * 4 + 3] == 0));
+    }
+  }
   if (!failures) std::printf("test_chip2: ok\n");
   return failures ? 1 : 0;
 }

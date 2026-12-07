@@ -161,6 +161,12 @@ bool Config::load(const std::filesystem::path& file) {
     for (const char* name : kDiscRegionNames)
       if (stored == name) disc_region = stored;
   }
+  {
+    const std::string mode = ini.get("Disc", "ArtMode");
+    if (mode == "modded") disc_art_mode = ArtMode::Modded;
+    else if (mode == "original" || mode == "classic") disc_art_mode = ArtMode::Original;
+    else if (!mode.empty()) log::warn("config: unknown [Disc] ArtMode '{}', using original", mode);
+  }
   width = std::max(320, parse_int(ini.get("Video", "Width"), width));
   height = std::max(240, parse_int(ini.get("Video", "Height"), height));
   {
@@ -641,6 +647,7 @@ Ini Config::to_ini() const {
   ini.set("Debug", "Record", debug_record);
   ini.set("Debug", "Replay", debug_replay);
   ini.set("Disc", "Region", disc_region);
+  ini.set("Disc", "ArtMode", disc_art_mode == ArtMode::Modded ? "modded" : "original");
   return ini;
 }
 

@@ -19,7 +19,8 @@ std::filesystem::path local_data_dir();
 std::filesystem::path find_game_dir(std::string_view configured);
 
 // Disc mode: the game data comes from the player's PS1 discs instead of an RDE install (set once at boot). The settings that need RDE's
-// data (art mode, music source, language, HD models in the field, portraits) are fixed in it, and the settings window greys them out.
+// data (HD art, music source, language, HD models in the field, portraits) are fixed in it, and the settings window greys them out; the
+// art mode is original or Modded (the original art with the mods).
 void set_disc_mode(bool on);
 bool disc_mode();
 // The save folder of disc mode without [Paths] SaveDir: %LOCALAPPDATA%\OpenCross\saves\<region> (local_data_dir), region "jp" or "usa".

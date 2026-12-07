@@ -54,8 +54,8 @@ struct OpenedDiscs {
 // Mounts the chosen set of `search` and opens `files` over it (its game dir = `exe`, disc 1 in the drive), turns disc mode on and
 // loads the console font.
 OpenedDiscs open_discs(const SourceSearch& search, vfs::Vfs& files, const std::filesystem::path& exe);
-// Disc mode's fixed settings for the build `region_word` plays (classic art, original music, PS1-resolution UI, its language, the
-// field models, the 1999 portraits).
+// Disc mode's fixed settings for the build `region_word` plays (the art mode of [Disc] ArtMode: classic art, with or without the mods;
+// original music, PS1-resolution UI, its language, the field models, the 1999 portraits).
 void apply_disc_settings(platform::Config& config, std::string_view region_word);
 
 // For the dev viewers, which have no screens for it: searches, opens `files` over what was found and, on discs, applies the fixed

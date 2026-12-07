@@ -135,6 +135,7 @@ void App::save_config() const {
   }
   platform::Config stored = config;
   stored.art_mode = disc_held.art_mode;
+  stored.disc_art_mode = config.art_mode;
   stored.bgm_source = disc_held.bgm_source;
   stored.language = disc_held.language;
   stored.portraits = disc_held.portraits;

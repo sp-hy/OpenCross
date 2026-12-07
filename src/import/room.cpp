@@ -7,6 +7,7 @@
 
 #include "core/hash.h"
 #include "core/span_reader.h"
+#include "import/chip2.h"
 #include "import/container.h"
 #include "import/lzss.h"
 #include "import/model.h"
@@ -96,6 +97,16 @@ assets::RoomCamera parse_camera(ByteSpan data) {
   const size_t available = (data.size() - 40) / 4;
   for (size_t i = 0; i < std::min<size_t>(camera.n_groups, available); ++i) camera.group_scale.push_back(reader.u32_());
   return camera;
+}
+
+// room_tile_key over the CLUT subfile, the decoded tile records and the .ctd.
+// The .ctd counts by its subfiles, so the bytes a disc file carries past the container's end do not change the key.
+u64 tile_sources_key(ByteSpan clut, ByteSpan layer_data, ByteSpan ctd) {
+  Fnv64 hash;
+  hash.add_bytes(clut.data(), clut.size());
+  hash.add_bytes(layer_data.data(), layer_data.size());
+  for (const ByteSpan part : split_cpt(ctd, "ctd")) hash.add_bytes(part.data(), part.size());
+  return hash.value();
 }
 
 // u32 layer count; u32 first_tile[count + 1]; 12-byte tiles. The last layer runs to the last tile.
@@ -248,6 +259,7 @@ assets::RoomScene build(std::string_view name, ByteSpan bin, ByteSpan ctd, ByteS
   scene.clut_rows = static_cast<u32>(parsed.bin[kClut].size() / 512);
   parsed.layer_data = unpack(parsed.bin[kLayers], "layers");
   scene.layers = parse_layers(parsed.layer_data, strict);
+  scene.tile_key = tile_sources_key(parsed.bin[kClut], parsed.layer_data, ctd);
   if (compose) {
     apply_room_bg_fixes(name, scene.layers);
     for (auto& layer : scene.layers) compose_groups(parsed.vram, scene.clut_rows, layer);
@@ -288,6 +300,50 @@ std::optional<assets::RoomScene> load_room(std::string_view name, ByteSpan bin, 
   try {
     Parsed parsed;
     return build(name, bin, ctd, prd, true, false, parsed);
+  } catch (const Fail& failure) {
+    if (error) *error = failure.msg;
+  } catch (const std::exception& exception) {
+    if (error) *error = std::string("malformed data: ") + exception.what();
+  }
+  return std::nullopt;
+}
+
+std::optional<u64> room_tile_key(ByteSpan bin, ByteSpan ctd) {
+  try {
+    const std::vector<ByteSpan> parts = split_cpt(bin, "bin");
+    if (parts.size() < kModel0) return std::nullopt;
+    const Bytes layer_data = unpack(parts[kLayers], "layers");
+    return tile_sources_key(parts[kClut], layer_data, ctd);
+  } catch (const Fail&) {
+  } catch (const std::exception&) {
+  }
+  return std::nullopt;
+}
+
+std::optional<RoomTiles> room_tiles(ByteSpan bin, ByteSpan ctd, std::string* error) {
+  try {
+    Parsed parsed;
+    parse_files(bin, ctd, parsed);
+    const u32 clut_rows = static_cast<u32>(parsed.bin[kClut].size() / 512);
+    const Bytes layer_data = unpack(parsed.bin[kLayers], "layers");
+    RoomTiles tiles;
+    std::map<u32, RoomTileArt>& art = tiles.art;
+    for (const assets::RoomLayer& layer : parse_layers(layer_data, false))
+      for (const assets::RoomTile& tile : layer.tiles) {
+        const u32 key = Chip2::key(tile.u, tile.v, tile.clut);
+        tiles.places.push_back({layer.index, tile.group, tile.x, tile.y, key});
+        if ((tile.clut >> 3) >= static_cast<int>(clut_rows) || art.contains(key)) continue;
+        const TileSource src = tile_source(tile.u, tile.v, tile.clut);
+        const std::vector<u16> palette = parsed.vram.read_clut(src.clut_x, src.clut_y, 256);
+        RoomTileArt& out = art[key];
+        for (int j = 0; j < kRoomTileSize; ++j)
+          for (int i = 0; i < kRoomTileSize; ++i) {
+            const size_t at = static_cast<size_t>(j * kRoomTileSize + i);
+            out.indices[at] = static_cast<u8>(parsed.vram.texel(src.tex_x + i, src.tex_y + j, 8));
+            out.colours[at] = out.indices[at] < palette.size() ? palette[out.indices[at]] : u16{0};
+          }
+      }
+    return tiles;
   } catch (const Fail& failure) {
     if (error) *error = failure.msg;
   } catch (const std::exception& exception) {

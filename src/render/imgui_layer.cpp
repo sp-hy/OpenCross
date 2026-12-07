@@ -843,19 +843,24 @@ OptionsChange ImGuiLayer::graphics_tab(platform::Config& cfg) {
   auto sec_art = [&] {
   section("Art");
   if (begin_rows("art")) {
-    // The PS1 discs have only the classic art and the 1999 portraits.
-    ImGui::BeginDisabled(platform::disc_mode());
-    row("Art mode", "Switches the art live (F6 cycles the art modes); nothing is reloaded or restarted.");
+    // The PS1 discs have only the classic art, with or without the mods, and the 1999 portraits.
+    const bool disc = platform::disc_mode();
+    row("Art mode", disc ? "Switches the art live (F6 cycles the art modes): the PS1 discs' art, or that art with the enabled mods."
+                         : "Switches the art live (F6 cycles the art modes); nothing is reloaded or restarted.");
     std::vector<std::string> names;
+    std::vector<platform::ArtMode> offered;
     int ai = 0;
-    for (size_t i = 0; i < std::size(kArtModes); ++i) {
-      names.emplace_back(kArtModes[i].label);
-      if (kArtModes[i].mode == cfg.art_mode) ai = static_cast<int>(i);
+    for (const ArtModeEntry& entry : kArtModes) {
+      if (disc && entry.mode == platform::ArtMode::Hd) continue;
+      if (entry.mode == cfg.art_mode) ai = static_cast<int>(offered.size());
+      names.emplace_back(disc && entry.mode == platform::ArtMode::Modded ? "Modded (original + mods)" : entry.label);
+      offered.push_back(entry.mode);
     }
     if (combo("##art", ai, names)) {
-      cfg.art_mode = kArtModes[ai].mode;
+      cfg.art_mode = offered[static_cast<size_t>(ai)];
       change.art_mode = true;
     }
+    ImGui::BeginDisabled(disc);
     row("Portraits", "RDE face art set.");
     static const std::vector<std::string> kPortraits = {"2021 (Radical Dreamers Edition)", "1999 (original)"};
     int pt = cfg.portraits == "1999" ? 1 : 0;
