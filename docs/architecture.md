@@ -112,7 +112,7 @@ After a fresh boot to the title, `GameFlow` shows a boot logo (`ui::BootLogo`) b
 
 - `platform::FrameTimer::tick()` gives the real seconds since the last frame.
 - `[Game] FastMode` / `SlowMode` are RDE's speed modes and change only the field loop and the battle loop (below, Fast and slow mode).
-- `platform::FixedStep::advance(dt)` (`window.cpp`) accumulates time and returns `{ticks, alpha}`. One tick is 1/60 s. `dt` is clamped to 0.25 s and at most `kMaxTicks = 5` ticks run per frame, so a stall drops time instead of spiralling. `alpha` (0..1) is the remainder. Drawers use it to interpolate between the last two simulated states.
+- `platform::FixedStep::advance(dt)` (`window.cpp`) accumulates time and returns `{ticks, alpha}`. One tick is 1/60 s. `dt` is clamped to 0.25 s and at most `kMaxTicks = 5` ticks run per frame, so a stall drops time instead of spiralling. `alpha` (0..1) is the remainder. Drawers use it to interpolate between the last two simulated states. Whatever holds the game (the pause screen, the guide overlay, the settings window, the dialogue log window) sets `alpha` to 1, so the held picture shows the last tick's state instead of flipping between the last two.
 - `platform::FrameLimiter::wait(config.frame_cap)` sleeps at the end of the frame. Routes, replays and sweeps skip it. VSync is a swapchain setting (`ctx.set_vsync`).
 - In borderless and exclusive fullscreen the mouse pointer hides after `platform::kPointerIdleMs` (3 s) without mouse motion, button or wheel input, and returns with the next such input. It stays visible while the settings window is open and in windowed mode (`platform::pointer_hidden`, `ImGuiLayer::set_pointer_hidden`).
 

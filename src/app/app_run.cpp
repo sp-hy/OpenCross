@@ -388,6 +388,9 @@ bool App::simulate() {
   } else if (world_ok) {
     field_frame();
   }
+  // The pause screen holds the game: its picture stays at the last tick's state, as under the guide (an alpha left cycling would flip
+  // the actors between their last two poses).
+  if (pause_ok && pause_screen.active()) step.alpha = 1.0f;
   return true;
 }
 
