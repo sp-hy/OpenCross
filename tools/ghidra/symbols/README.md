@@ -7,7 +7,7 @@ Names this project has established, one `name = 0xADDR;  # function|data: descri
 | `chronocross_1010.txt` | `CHRONOCROSS.exe` v1.0.1.0 (x86 PE, image base `0x400000`) | import default | hook plumbing plus the described functions |
 | `ps1_main.txt` | `prog/slps_023.64` (header stripped) | `0x80010000` | 685 / 284 |
 | `ps1_field.txt` | `prog/field.prg` | `0x800A9F00` | 573 / 226 |
-| `ps1_battle.txt` | `prog/battle.prg` | `0x800A9F00` | 541 / 281 |
+| `ps1_battle.txt` | `prog/battle.prg` | `0x800A9F00` | 551 / 283 |
 | `ps1_btlinit.txt` | `prog/btlinit.prg` | `0x801EE000` | 24 / 7 |
 | `ps1_btlexit.txt` | `prog/btlexit.prg` | `0x801EA800` | 54 / 42 |
 | `ps1_menu.txt` | `prog/menutest.prg`, `namemenu.prg`, `shopmenu.prg` (and the memmenu/monmenu screens) | `0x801D2800 (0x801EE000 for memmenu, monmenu)` | 247 / 156 |

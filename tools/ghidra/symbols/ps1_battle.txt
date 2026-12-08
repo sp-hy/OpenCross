@@ -762,7 +762,17 @@ btl_op_b1_land = 0x800D1750;  # function: battle-script op B1: land tween
 btl_op84_force_low_hp_flag = 0x800D2A60;  # function: battle-script op 84: sets the low-HP bit 0x80000000 in a unit's control word
 btl_op8d_set_slot_vars = 0x800D2DE4;  # function: battle-script op 8D: copies up to six non-0xFF operands into vars 0x10.. and pads with 0xFF
 btl_op96_set_damage_colour_gate = 0x800D311C;  # function: battle-script op 96: sets the only colour allowed to damage enemies (0 = no gate)
-btl_pac_op_unused_stub = 0x800D36EC;  # function: empty enemy-script opcode handler shared by the opcodes no shipped script contains
+btl_pac_op4c_empty = 0x800D36EC;  # function: battle-script op 4C: an empty handler (each opcode without an effect has its own): it sets no length, so the pc moves by whatever the dispatcher left in the return register; RDE replaces it, like all but two of them, with code that returns 0, so the op stalls
+btl_pac_op79_empty = 0x800D38CC;  # function: battle-script op 79: an empty handler that RDE does not replace, so the pc moves by the low half of this address
+btl_pac_op82_empty = 0x800D379C;  # function: battle-script op 82: an empty handler that RDE does not replace, so the pc moves by the low half of this address
+btl_pac_op3c_set_motion = 0x800D1298;  # function: battle-script op 3C: starts motion a on the entity's own unit (a cut, no flags); no shipped script uses it
+btl_pac_opa9_set_motion_of = 0x800D132C;  # function: battle-script op A9: starts motion a on entity e's unit (skipped when e is 0xFF); no shipped script uses it
+btl_pac_capture_unit_position = 0x800D2F1C;  # function: caches a unit's model position (>> 12) in its 0x30-byte script record; with the move flag first copies the position of the unit named by the mask operand, x - 0x200000
+btl_pac_op90_move_to = 0x800D3054;  # function: battle-script op 90: moves unit u to the unit named by a one-bit mask (x - 512 world units), then caches its position; no shipped script uses it
+btl_pac_op91_capture_position = 0x800D30B8;  # function: battle-script op 91: caches unit u's model position in its script record
+btl_op97_begin_action2 = 0x800D3178;  # function: battle-script op 97: btl_op66_begin_action with its own busy flag: blocks while the flag is 1 or the turn is not open, then begins the action as 66 does and sets the flag; no shipped script uses it
+btl_op97_busy = 0x800E31A8;  # data: op 97's busy flag: set to 1 by op 97, moved to 2 by the command state dispatch
+btl_op66_busy = 0x800DF0C4;  # data: op 66's busy flag, the one op A4 reads and clears
 btl_pc_countdown_reduce = 0x800D7C64;  # function: lowers the three party countdowns by n (floor 0); run with the action's steps after a party action and with 3 after an enemy action
 btl_damage_colour_gate_apply = 0x800D8EA4;  # function: zeroes an enemy's pending result for a party hit unless it is an element of the gate colour
 btl_ring_step_counter = 0x800E05B3;  # data: Ring step counter: 0 idle, 1..end-1 shifting one ring cell per even battle frame, end = done.

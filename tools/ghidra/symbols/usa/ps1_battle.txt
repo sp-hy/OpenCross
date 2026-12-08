@@ -527,7 +527,7 @@ btl_op8d_set_slot_vars = 0x800D6FCC;  # function: battle-script op 8D: copies up
 btl_op96_set_damage_colour_gate = 0x800D7320;  # function: battle-script op 96: sets the only colour allowed to damage enemies (0 = no gate)
 btl_op_a7_pip_evolution = 0x800D741C;  # function: battle-script op A7: Pip form change by colour points
 btl_script_op_colour_seq_match = 0x800D7678;  # function: battle script op 0xAE: var := the colour history equals the true-ending sequence; a match mutes the menu sounds
-btl_pac_op_unused_stub = 0x800D7910;  # function: empty enemy-script opcode handler shared by the opcodes no shipped script contains
+btl_pac_op4c_empty = 0x800D7910;  # function: battle-script op 4C: an empty handler (each opcode without an effect has its own): it sets no length, so the pc moves by whatever the dispatcher left in the return register; RDE replaces it, like all but two of them, with code that returns 0, so the op stalls
 btl_ring_to_colour_vars = 0x800D7B58;  # function: Converts the three field-ring slots into colour indices (6 = all colours) in the script variables; an empty slot leaves its variable unchanged.
 btl_script_height_tween_step = 0x800D7C40;  # function: one pass of an entity's B0 / B1 tween: moves the unit model y by (11 - passes left) x step, flags it done after 10 passes
 btl_script_tweens_tick = 0x800D7D7C;  # function: after the script pass: steps the armed height tween of every entity (ops B0 / B1)

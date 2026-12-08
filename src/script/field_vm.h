@@ -257,7 +257,7 @@ class FieldVM {
   Trace* trace() const { return trace_; }
   // The entity whose script record is running (during a dispatch; the last one after it).
   int running_entity() const { return ent_; }
-  // Where a triggered scene stands: Done = no record of class < 7 is live but parked ones (0B, 3B and FE 16 never advance),
+  // Where a triggered scene stands: Done = no record of class < 7 is live but parked ones (0B and 3B never advance),
   // Stalled = every other one has waited or polled in place for `stall` ticks, else Running. A touch (slot 3) record queued but
   // not run yet doesn't count: one that ends in the tick it runs is queued again every tick the leader stays in range.
   // `scene_only`: only the scene's records count (ScriptRecord::scene): the room's own loops of class < 7 (wandering or animating

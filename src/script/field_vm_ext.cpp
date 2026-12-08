@@ -89,8 +89,8 @@ void FieldVM::exec_ext(u8 sub) {
     case 0x13: set_global(Global::OverlayGridB0, operand_u(1)); set_global(Global::OverlayGridB1, operand_u(3)); set_global(Global::OverlayGridB2, operand_u(5)); advance(7); break;
     case 0x14: set_global_bit(10, byte_at(1) & 1); advance(2); break;
     case 0x15: set_global(Global::OverlayOt, operand_u(1)); advance(3); break;
-    // 16: the handler is a bare return: no advance, the script stalls for good.
-    case 0x16: park(); break;
+    // 16: the handler does nothing, so pc stays on the sub-opcode byte and that byte runs next as main opcode 16.
+    case 0x16: advance(0); break;
     case 0x17: set_global_bit(11, byte_at(1) & 1); advance(2); break;
     case 0x18:
     case 0x7F: set_global_bit(12, byte_at(1) & 1); advance(2); break;

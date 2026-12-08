@@ -907,6 +907,7 @@ class FieldWorld final : public script::FieldHost {
   void sfx_pan(int slot, int frames, int pan) override;
   void fade_master_volume(int frames, int volume) override;
   void named_effect(script::NamedOp op, std::string_view name, int ent) override;
+  void attach_effect_to_point(std::string_view name, int ent, int point) override;
   void play_movie(int index, int flags) override;
   bool movie_playing() override;
   void request_battle(int battle_id, int arg, int flags, bool scene_op) override;
@@ -1709,11 +1710,14 @@ class FieldWorld final : public script::FieldHost {
   static bool capture_kind(int kind) { return kind == 1 || kind == 3 || kind == 4 || kind == 5 || kind == 6; }
   void step_capture();
   void draw_capture(render::SpriteBatch& sprites, float vw, float vh);
-  // op 1D bone-attached emitter follower
+  // op 1D bone-attached emitter follower; script op DE's (joint_only) follows the point's joint
   struct BoneFollower {
     int ent = -1, point = 0, mode = 0;
     // flag 0x80: re-placed every tick
     bool follow = false;
+    // DE: the basis is the point's joint matrix itself (no attach offset, no extra scale); `effect` is the emitter's name
+    bool joint_only = false;
+    std::string effect;
     std::array<s16, 3> off{}, ang{};
     // the emitter header's duration
     int life = 0;

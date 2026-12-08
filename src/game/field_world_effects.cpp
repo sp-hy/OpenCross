@@ -52,10 +52,33 @@ void FieldWorld::named_effect(script::NamedOp op, std::string_view name, int ent
   }
 }
 
+// DE: the original adds the attach point's offset once to the joint's world translation and points the emitter's anchor at that
+// matrix. The emitters tick before the scripts and the joint matrices are rebuilt after them, every frame, so the emitter never sees
+// the offset: it follows the point's joint matrix itself (which carries the model scale, as 9B's joint-0 anchor does) for good. One
+// follower per emitter name: a later DE on the same emitter takes its anchor over, as the original repoints it.
+void FieldWorld::attach_effect_to_point(std::string_view name, int ent, int point) {
+  std::string effect_name(name.substr(0, 4));
+  while (!effect_name.empty() && effect_name.back() == 0) effect_name.pop_back();
+  if (!emitters_ || !valid_ent(ent)) return;
+  BoneFollower follower;
+  follower.ent = ent;
+  follower.point = point;
+  follower.follow = true;
+  follower.joint_only = true;
+  follower.effect = effect_name;
+  if (!bone_basis(follower)) return;
+  int id = -1;
+  for (const auto& [key, other] : bone_followers_)
+    if (other.joint_only && other.effect == effect_name) id = key;
+  if (id < 0) id = next_bone_anchor_++;
+  if (emitters_->attach(effect_name, id)) bone_followers_[id] = follower;
+}
+
 // ------------------------------------------------------------------------------------------------ bone followers (anim-sequence op 1D)
 // The anchor of an emitter started by a model's animation sequence is a matrix built from the attach point: mode 0 RotMatrix(angles),
 // 1 RotMatrix(angles + the model rotation), 2 RotMatrix(angles) x the joint matrix; scaled by the model scale; translation = the attach
 // point's world position + the offset. With flag 0x80 it is rebuilt every tick; the follower lives for the emitter header's duration.
+// A DE follower (joint_only) is the joint matrix as it is, rebuilt every tick for the rest of the room.
 bool FieldWorld::bone_basis(BoneFollower& follower) {
   if (!valid_ent(follower.ent)) return false;
   const Actor& actor = ents_[static_cast<size_t>(follower.ent)].actor;
@@ -63,6 +86,14 @@ bool FieldWorld::bone_basis(BoneFollower& follower) {
   float offset[3];
   if (!actor.attach_joint(follower.point, 1.0f, joint_world, offset)) return false;
   effects::Basis basis;
+  if (follower.joint_only) {
+    for (int row = 0; row < 3; ++row) {
+      for (int col = 0; col < 3; ++col) basis.m.m[static_cast<size_t>(row * 3 + col)] = joint_world.at(row, col);
+      basis.t[static_cast<size_t>(row)] = joint_world.at(row, 3);
+    }
+    follower.basis = basis;
+    return true;
+  }
   const script::Entity& vm_ent = vm_.entity(follower.ent);
   int ax = follower.ang[0], ay = follower.ang[1], az = follower.ang[2];
   if ((follower.mode & 0x7F) == 1) {

@@ -563,10 +563,11 @@ bool FieldVM::exec_core(u8 op) {
     case 0x51:  // JUMP_IF_NOT_KEY_LATCH
       jump_or_advance((word_at(1) & host_.key_latch()) == 0, 3, 5);
       break;
-    case 0x52:  // JUMP_IF_NOT_KEY_EQUAL: not used by the shipped data, logged and stepped over
-    case 0x53:  // JUMP_IF_NOT_KEY_LATCH_EQUAL: not used by the shipped data, logged and stepped over
-      opaque(op, 1, 4);
-      advance(5);
+    case 0x52:  // JUMP_IF_NOT_KEY_EQUAL
+      jump_or_advance(word_at(1) != host_.keys_held(), 3, 5);
+      break;
+    case 0x53:  // JUMP_IF_NOT_KEY_LATCH_EQUAL
+      jump_or_advance(word_at(1) != host_.key_latch(), 3, 5);
       break;
     case 0x54:  // CLEAR_KEY_LATCH
       host_.clear_key_latch();
@@ -581,10 +582,15 @@ bool FieldVM::exec_core(u8 op) {
         pc = word_at(2);
       }
       break;
-    case 0x57:  // REGION_CALL: not used by the shipped data, logged and stepped over
-    case 0x58:  // REGION_BAND_CALL: not used by the shipped data, logged and stepped over
-      opaque(op, 1, 3);
-      advance(4);
+    case 0x57:  // REGION_CALL: calls when the entity is inside the region; outside, or with the call stack full, steps on
+    case 0x58:  // REGION_BAND_CALL
+      if (host_.region_test(ent_, byte_at(1), op == 0x58) && self.depth < kCallDepth) {
+        self.stack[self.depth++] = pc + 4;
+        pc = word_at(2);
+      } else {
+        budget_ += 1;
+        advance(4);
+      }
       break;
     case 0x59:  // TICK_BONUS
       budget_ += 0x40;

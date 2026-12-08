@@ -392,7 +392,7 @@ fld_op_fe12_echo_scale = 0x800C9F08;  # function: FE 12 handler, stores the thre
 fld_op_fe13_echo_rotation = 0x800C9F68;  # function: FE 13 handler, stores the three frame echo rotation operands
 fld_op_fe14_frame_echo = 0x800C9FC8;  # function: FE 14: global flag bit 10 = b & 1 (frame echo on)
 fld_op_fe15_echo_ot = 0x800CA01C;  # function: FE 15: ordering-table slot of the frame echo
-fld_op_fe16_noop = 0x800CA05C;  # function: stub handler for FE 16 that returns without advancing
+fld_op_fe16_noop = 0x800CA05C;  # function: handler of FE 16: does nothing, so pc stays on the sub-opcode byte (the FE page stepped over the FE byte) and that byte runs next as main opcode 16
 fld_op_fe17_rotate_lock = 0x800CA064;  # function: FE 17: global flag bit 11 = b & 1 (leader rotate locked)
 fld_op_fe18_set_flag12 = 0x800CA0B8;  # function: FE 18 handler: sets global flag bit 12 from the operand
 fld_op_fe7f_alias = 0x800CA10C;  # function: FE 7F handler: alias that calls the FE 18 body

@@ -20,6 +20,8 @@ constexpr u16 kExtPage = 0xFE00;
 // FE sub size payload[size], so a reader that does not know the sub-opcode still knows its length (3 + size).
 constexpr u8 kExtensionFirst = 0xC0;
 constexpr bool is_extension_op(u16 key) { return key >= (kExtPage | kExtensionFirst) && key <= (kExtPage | 0xFF); }
+// FE 16 is one byte long: its handler leaves pc on the sub-opcode byte, which then runs as main opcode 16.
+constexpr u16 kPrefixOnly = kExtPage | 0x16;
 
 // One opcode table row: key (0xNN, or 0xFExx for the extended page); lengths = total instruction lengths, "/"-separated when the
 // layout depends on the first operand byte; spec = operand tokens (b c d w U V J Shh Thh M A4, "sel:MASK{v:tokens;...;default}",

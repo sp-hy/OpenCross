@@ -430,10 +430,13 @@ bool FieldVM::exec_game(u8 op) {
         advance(2);
       }
       break;
-    case 0xDE:  // ATTACH_NAMED_OBJ_POINT: not used by the shipped data, logged and stepped over
-      opaque(0xDE, 1, 7);
+    case 0xDE: {
+      const int target = entity_operand(5);
+      if (target >= 0)
+        host_.attach_effect_to_point(std::string_view(reinterpret_cast<const char*>(&mod_.code[base_ + 1]), 4), target, operand_u(6));
       advance(8);
       break;
+    }
     case 0xE0:
       // Blocked ("-1"): retried by the dispatcher.
       if (host_.dialogue_blocked()) break;
@@ -482,6 +485,30 @@ bool FieldVM::exec_game(u8 op) {
         pc = word_at(3);
       else
         advance(5);
+      break;
+    // EA-FD and FF share the one-byte no-op handler.
+    case 0xEA:
+    case 0xEB:
+    case 0xEC:
+    case 0xED:
+    case 0xEE:
+    case 0xEF:
+    case 0xF0:
+    case 0xF1:
+    case 0xF2:
+    case 0xF3:
+    case 0xF4:
+    case 0xF5:
+    case 0xF6:
+    case 0xF7:
+    case 0xF8:
+    case 0xF9:
+    case 0xFA:
+    case 0xFB:
+    case 0xFC:
+    case 0xFD:
+    case 0xFF:
+      advance(1);
       break;
     default:
       return false;
