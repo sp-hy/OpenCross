@@ -321,9 +321,9 @@ void Vm::interpret(int entity) {
     }
     const u8 op = mod_.at(frame.pc);
     const OpInfo& oi = op_info(op);
-    if (oi.len == 0 || frame.pc + oi.len > mod_.code_size()) {
+    if (oi.len == 0 || oi.conf == 'S' || frame.pc + oi.len > mod_.code_size()) {
       invalid_.insert(op);
-      // The real handler stalls forever; nothing can come of it.
+      // The real handler stalls forever (an empty one as well, or it sends pc astray); nothing can come of it.
       ctx.dropped = true;
       break;
     }
@@ -676,6 +676,9 @@ Vm::Step Vm::exec(int entity, Frame& frame, u8 op, int& adv) {
       emit(Event::Kind::Cutscene, self, 0);
       release();
       break;
+    case 0x3C:
+      if (valid(self)) emit(Event::Kind::Motion, self, operand_w(1));
+      break;
     case 0x3D: emit(Event::Kind::Pose, self, operand_w(1)); break;
     case 0x55: {
       const PickResult pick = host_.pick_element(self, -1);
@@ -753,7 +756,6 @@ Vm::Step Vm::exec(int entity, Frame& frame, u8 op, int& adv) {
       if (valid(unit)) host_.write_field(unit, static_cast<u16>(operand_s(2)), operand_s(0));
       break;
     }
-    case 0x77: break;
     case 0x7A: emit(Event::Kind::Camera, self); break;
     case 0x7C:
       no_drops_ = true;
@@ -832,6 +834,12 @@ Vm::Step Vm::exec(int entity, Frame& frame, u8 op, int& adv) {
       if (res != 0) host_.set_evo_pending(res);
       break;
     }
+    case 0xA9: {
+      const int en = b8(1);
+      const int unit = en >= 0 && en < mod_.entities ? ctx_[static_cast<size_t>(en)].unit : kNoUnit;
+      if (valid(unit)) emit(Event::Kind::Motion, unit, operand_w(2));
+      break;
+    }
     // B0 / B1: a 10-pass height tween of the unit's model (B0 takes the step = A / 10 and keeps it for the next B1, which moves the model
     // back by the same series); the op blocks until the tween ends, two ticks per pass.
     case 0xB0:
@@ -871,6 +879,13 @@ Vm::Step Vm::exec(int entity, Frame& frame, u8 op, int& adv) {
       const int unit = unit_of(operand_w(3)), facing = operand_w(1) & 0xFF;
       host_.set_home_facing(unit, facing);
       emit(Event::Kind::HomeFacing, unit, facing);
+      break;
+    }
+    // `90 u s`: s is a one-unit mask, and only the bits of units 0-5 name a unit; any other s names none.
+    case 0x90: {
+      const int mask = operand_w(3);
+      const int source = mask > 0 && mask <= 0x20 && std::has_single_bit(static_cast<unsigned>(mask)) ? std::countr_zero(static_cast<unsigned>(mask)) : kNoUnit;
+      if (valid(source)) emit(Event::Kind::MoveTo, unit_of(operand_w(1)), source);
       break;
     }
     case 0x91: emit(Event::Kind::SyncPos, unit_of(operand_w(1))); break;

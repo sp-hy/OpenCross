@@ -2805,6 +2805,70 @@ void test_pac_kill_and_revive() {
   CHECK(vm.launch(3, 3));
 }
 
+// A five-entity pac: every entity's idle loop (slot 1) is the halt at code offset 1, and entity 4's init (slot 0) starts at offset 2.
+Bytes entity4_pac(const Bytes& code) {
+  const size_t ec = 5, base = 0x94 + ec * 0x40;
+  Bytes image(base, 0);
+  auto put32 = [&](size_t offset, u32 value) {
+    for (int i = 0; i < 4; ++i) image[offset + static_cast<size_t>(i)] = static_cast<u8>(value >> (8 * i));
+  };
+  auto put16 = [&](size_t offset, int value) {
+    image[offset] = static_cast<u8>(value);
+    image[offset + 1] = static_cast<u8>(value >> 8);
+  };
+  put32(0, 2), put32(4, 0x10), put32(8, static_cast<u32>(base + code.size())), put32(0xC, static_cast<u32>(base + code.size() + 8));
+  put32(0x90, static_cast<u32>(ec));
+  for (size_t entity = 0; entity < ec; ++entity) put16(0x94 + entity * 0x40 + 2, 1);
+  put16(0x94 + 4 * 0x40 + 0, 2);
+  image.insert(image.end(), code.begin(), code.end());
+  return image;
+}
+
+// An op with an empty handler (07, and the padding op 77) never gets past itself: the entity is dropped there, so the set after it
+// never runs. The skip ops (0A) step over their length.
+void test_pac_empty_handler_ops() {
+  for (const int op : {0x07, 0x77, 0x0A}) {
+    Bytes code = {0x00, 0x00, 0x0E, 0xE3, 0x80, 0x10, 0x06, 0x04, 0x01, 0x00, 0x40};
+    code.push_back(static_cast<u8>(op));
+    for (int k = 1; k < pac::op_info(static_cast<u8>(op)).len; ++k) code.push_back(0x00);
+    for (const int byte : {0x10, 0x06, 0x04, 0x02, 0x00, 0x40, 0x00}) code.push_back(static_cast<u8>(byte));
+    pac::Module module;
+    std::string err;
+    CHECK(module.parse(entity4_pac(code), &err));
+    FakeHost host;
+    pac::Vm vm(module, host);
+    vm.tick();
+    vm.tick();
+    const bool skips = op == 0x0A;
+    CHECK_EQ(vm.var(0x406), skips ? 2 : 1);
+    CHECK_EQ(vm.invalid().count(op), skips ? 0u : 1u);
+    CHECK_EQ(vm.entity_of_unit(3), skips ? 4 : -1);
+  }
+}
+
+// 3C / A9 cut a clip in on the bound unit's / an entity's unit's model; 90 places a model at the unit its one-bit mask names (units 0-5
+// only: mask 0x40 names none).
+void test_pac_motion_and_move_to() {
+  const Bytes code = {0x00, 0x00, 0x0E, 0xE3, 0x80, 0x3C, 0x05, 0x80, 0xA9, 0x04, 0x81, 0x80,
+                      0x90, 0xE3, 0x80, 0x10, 0x80, 0x90, 0xE3, 0x80, 0x40, 0x80, 0x00};
+  pac::Module module;
+  std::string err;
+  CHECK(module.parse(entity4_pac(code), &err));
+  FakeHost host;
+  pac::Vm vm(module, host);
+  vm.tick();
+  vm.tick();
+  std::vector<std::array<int, 3>> motions, moves;
+  for (const pac::Event& event : vm.drain_events()) {
+    if (event.kind == pac::Event::Kind::Motion) motions.push_back({event.unit, event.a, 0});
+    if (event.kind == pac::Event::Kind::MoveTo) moves.push_back({event.unit, event.a, 0});
+  }
+  CHECK_EQ(motions.size(), 2u);
+  CHECK((motions.size() == 2 && motions[0] == std::array<int, 3>{3, 5, 0} && motions[1] == std::array<int, 3>{3, 0x81, 0}));
+  CHECK_EQ(moves.size(), 1u);
+  CHECK((moves.size() == 1 && moves[0] == std::array<int, 3>{3, 4, 0}));
+}
+
 void test_scripted_brain() {
   data::GameTables tables = make_tables();
   ScriptedRng rng{Lo::Fallback::Lo};
@@ -7392,6 +7456,8 @@ int main() {
   test_determinism();
   test_pac_vm();
   test_pac_kill_and_revive();
+  test_pac_empty_handler_ops();
+  test_pac_motion_and_move_to();
   test_colour_gate();
   test_scripted_brain();
   test_enemy_pick_keeps_gauge();

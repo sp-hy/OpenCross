@@ -102,9 +102,13 @@ TABLE = r"""
 4F | V c c | OP4F | ? | Same shape as 4E (var, entity, entity).
 50 | w J | JUMP_IF_NOT_KEY | I | Jump to J if (input keys & w) == 0.
 51 | w J | JUMP_IF_NOT_KEY2 | I | Jump to J if (scriptVar2 & w) == 0.
+52 | w J | JUMP_IF_NOT_KEY_EQUAL | I | Fall through if the held-keys word == w, else jump to J.
+53 | w J | JUMP_IF_NOT_KEY_LATCH_EQUAL | I | As 52 against the key latch.
 54 | | CLEAR_SCRIPTVAR2 | I | scriptVar2 = 0.
 55 | b J | OP55 | ? | Conditional jump with byte argument.
 56 | b J | OP56 | ? | Conditional jump with byte argument.
+57 | b J | REGION_CALL | I | Region test of 55; inside and the call stack not full: call J, else step on.
+58 | b J | REGION_BAND_CALL | I | Height band of 56, then 57.
 59 | | OP59 | ? |
 5A | U U | SET_NEXT_ROOM | C | Map jump: U0 = room id, U1 = entry parameter (ROOM_PARAM).
 5B | sel:03{3:b;b S80 S40 S20 S10 M} | OP5B | ? | (b&3)==3: wait; else 4 operands.
@@ -238,6 +242,7 @@ DA | | WAIT_CHARACTER_MODEL | I |
 DB | U V | GET_CHARACTER_ID | I |
 DC | U U | MAP_JUMP_DC | I | Variant of 5A.
 DD | sel:FF{0:b U;b} | DATA_READ | I | b==0: read data block U; else wait.
+DE | A4 c U | ATTACH_NAMED_OBJ_POINT | I | As 9B, the emitter anchored at attach point U of c's model (its joint).
 DF | S80 S40 M b b b | OPDF | ? | 9 bytes; third word not an imm/var operand in the data.
 E0 | w b | DIALOG | C | Show message w (index into the room dialogue block), b = flags.
 E1 | b | MULTI_CHOICE | C | Selection; b = (first<<4)|last choice. Result in var 0x04.
@@ -249,6 +254,27 @@ E6 | U J | JUMP_IF_NOT_RECRUITED | I | Jump if character U not recruited.
 E7 | A4 | OPE7 | ? | 4 ASCII chars (like 'had1'); related to 9B/9C/D3/D7 effect names.
 E8 | U J | OPE8 | I | Character test + jump (pattern: E8 c,J ; ADD_TO_ROSTER c) - probably jump if recruited.
 E9 | w J | JUMP_IF_FRAME | C | Jumps when bit (w & 0x1F) of the owned-frames mask is clear.
+EA | | NOPEA | C | No-op (pc += 1), shared by EA-FD and FF.
+EB | | NOPEB | C | No-op.
+EC | | NOPEC | C | No-op.
+ED | | NOPED | C | No-op.
+EE | | NOPEE | C | No-op.
+EF | | NOPEF | C | No-op.
+F0 | | NOPF0 | C | No-op.
+F1 | | NOPF1 | C | No-op.
+F2 | | NOPF2 | C | No-op.
+F3 | | NOPF3 | C | No-op.
+F4 | | NOPF4 | C | No-op.
+F5 | | NOPF5 | C | No-op.
+F6 | | NOPF6 | C | No-op.
+F7 | | NOPF7 | C | No-op.
+F8 | | NOPF8 | C | No-op.
+F9 | | NOPF9 | C | No-op.
+FA | | NOPFA | C | No-op.
+FB | | NOPFB | C | No-op.
+FC | | NOPFC | C | No-op.
+FD | | NOPFD | C | No-op.
+FF | | NOPFF | C | No-op.
 FE00 | b | OPFE00 | ? |
 FE01 | b | OPFE01 | ? |
 FE02 | U | OPFE02 | ? |
@@ -257,8 +283,10 @@ FE04 | b | OPFE04 | ? |
 FE05 | U | SET_SCRIPTVAR1 | I | scriptVar1 = U.
 FE06 | b | OPFE06 | ? |
 FE07 | b | OPFE07 | ? |
+FE08 | c U | STORE_ENTITY_REF_A | C |
 FE09 | c U | OPFE09 | ? |
 FE0A | c U | OPFE0A | ? |
+FE0B | b | CALL_0B | I |
 FE0C | b c | FORCE_DIRECTION | I |
 FE0D | U | OPFE0D | ? |
 FE0E | U | OPFE0E | ? |
@@ -269,6 +297,7 @@ FE12 | U U U | OPFE12 | ? |
 FE13 | U U U | OPFE13 | ? |
 FE14 | b | OPFE14 | ? |
 FE15 | U | OPFE15 | ? |
+FE16 | | PREFIX_ONLY | C | Steps over the FE byte only: the sub-opcode byte 16 runs next as main opcode 16.
 FE17 | b | OPFE17 | ? |
 FE18 | b | OPFE18 | ? |
 FE19 | b | OPFE19 | ? |
@@ -276,10 +305,17 @@ FE1A | | OPFE1A | ? |
 FE1B | U | SET_CURRENT_FRAME | I | CURRENT_FRAME variable (0x44) write.
 FE1C | | UPDATE_CURRENT_FRAME | I |
 FE1D | U U | OPFE1D | ? |
+FE1E | U U | FADE_MASTER_PITCH | I |
+FE1F | U U | CALL_1F | I |
+FE20 | U U | CALL_20 | I |
 FE21 | U U U | SETUP_SHAKE | C | Screen shake: horizontal, vertical, time to max.
 FE22 | U U U | CHANGE_SFX_VOLUME | C |
 FE23 | U U U | OPFE23 | ? |
+FE24 | U U U | SFX_PITCH_SLIDE | I |
 FE25 | b | OPFE25 | ? |
+FE26 | b | MOVIE_DISPLAY_PARAM | I |
+FE27 | | STOP_MOVIE | I |
+FE28 | V | GET_MOVIE_FRAMES_LEFT | I |
 FE29 | U | OPFE29 | ? |
 FE2A | b | OPFE2A | ? |
 FE2B | b U | OPFE2B | ? |
@@ -296,6 +332,7 @@ FE35 | S80 M | OPFE35 | ? |
 FE36 | U | HEAL_GROUP | C | Heal party group.
 FE37 | V U | GET_CHAR_LIFE | I |
 FE38 | S80 U M | OPTIONAL_LIFE | I |
+FE39 | S80 U M | ADD_CHAR_LIFE_CAPPED | I |
 FE3A | S80 U M | OPFE3A | ? |
 FE3B | V U | GET_CHAR_STATUS_BYTE | I |
 FE3C | U | SET_SELF_258 | I | PS1 handler consumes FE 3C U (4 bytes); it is not 7.
@@ -315,20 +352,25 @@ FE49 | S80 S40 M | OPFE49 | ? |
 FE4A | U | RENAME_CHARACTER | C | Naming screen for character U.
 FE4B | b | OPFE4B | ? |
 FE4C | c | OPFE4C | ? |
+FE4D | b | SET_VIBRATION | C |
 FE4E | b | OPFE4E | ? |
 FE4F | b U | OPFE4F | ? |
 FE50 | | OPFE50 | ? |
+FE51 | U | REFRESH_MIRROR_OBJ | ? |
 FE52 | U | OPFE52 | ? |
 FE53 | S80 S40 M c | HEAD_ANGLE | I |
+FE54 | S80 S40 S20 M c | HEAD_LOOK_POINT_ENT | I |
 FE55 | c c | LOOK_AT_ENTITY | I |
 FE56 | c | HEAD_DEFAULT | I |
 FE57 | S80 M c | FACING_VEC_SET_TARGET | I |
+FE58 | b | SET_ENV_MAP | C |
 FE59 | | OPFE59 | ? |
 FE5A | b | OPFE5A | ? |
 FE5B | | PARTY_SCREEN | C | Character exchange / party screen.
 FE5C | b c U | OPFE5C | ? |
 FE5D | c U | OPFE5D | ? |
 FE5E | U | ELEMENT_SHOP | C |
+FE5F | b | CLEAR_LOD_SKIP | C |
 FE60 | c U | OPFE60 | ? |
 FE61 | | OPEN_MENU | C |
 FE62 | c U | HEAD_SPEED | I |
@@ -339,6 +381,7 @@ FE66 | | OPFE66 | ? |
 FE67 | U | OPFE67 | ? |
 FE68 | U | WEAPON_SHOP | C | Blacksmith / weapon shop.
 FE69 | b | OPFE69 | ? |
+FE6A | U | SET_PORTRAIT_YAW | C |
 FE6B | b | OPFE6B | ? |
 FE6C | b | OPFE6C | ? |
 FE6D | | RECOVER_STARS | I |
@@ -359,6 +402,7 @@ FE7B | U | TOGGLE_LIMIT_MODE | I |
 FE7C | U U | OPFE7C | ? |
 FE7D | U | OPFE7D | ? |
 FE7E | | OPFE7E | ? |
+FE7F | b | SET_MENU_LOCK_ALIAS | C |
 FE80 | b | OPFE80 | ? |
 FE81 | b | OPFE81 | ? |
 FE82 | V | GET_STARS_TOTAL | I | PS1 handler reads a u16 var id (4 bytes total).
@@ -509,6 +553,9 @@ def _parse_table():
 
 OPS = _parse_table()
 
+# FE 16 is one byte long: its handler leaves pc on the sub-opcode byte, which then runs as a main opcode.
+PREFIX_ONLY = 0xFE16
+
 # Extension range FE C0..FE FF: every instruction is FE sub size payload[size]; a row's spec lists the payload's operands.
 EXTENSION_FIRST = 0xFEC0
 UNKNOWN_EXTENSION = OpDef()
@@ -601,6 +648,8 @@ def decode_insn(code, off):
         if pos > payload_end:
             raise DecodeError("operands run past the extension payload @%04X" % off)
         pos = payload_end
+    if key == PREFIX_ONLY:
+        pos = off + 1
     if pos > n:
         raise DecodeError("operands run past end @%04X" % off)
     ins = Insn()
@@ -1020,6 +1069,8 @@ def cmd_list(args):
 
 def spec_lengths(od):
     """Total instruction lengths (bytes incl. opcode/sub-opcode) a spec can produce."""
+    if od.key == PREFIX_ONLY:
+        return [1]
     pre = 3 if is_extension_op(od.key) else 2 if od.key > 0xFF else 1
     spec = od.spec
     if spec == "C1":

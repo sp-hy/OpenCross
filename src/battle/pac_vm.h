@@ -26,7 +26,7 @@ constexpr int kLiftPasses = 10;
 constexpr int kLiftTicks = 2 * kLiftPasses;
 
 // ---- opcode table (pac_opcodes.inc). len 0 = invalid / default-stall handler.
-// conf: C = handler read, I = purpose inferred, U = in no shipped script (not modelled).
+// conf: C = handler read, I = purpose inferred, U = in no shipped script (not modelled), S = empty handler (never gets past it; 79 and 82 jump into unrelated bytes).
 struct OpInfo {
   u8 code = 0, len = 0;
   const char* name = "";
@@ -129,6 +129,10 @@ struct Event {
     // ScriptedBrain: a slot run starts here (vt = its start; a = the slot, b = the Battle action id at that moment). A slot-4 (attacked) run
     // holds the stream like a Barrier: the script reacts to an action that has played.
     Mark,
+    // 3C / A9: unit, a = clip (< 0x80 the model's own, >= 0x80 the external set), cut in at once; the unit's anmseq stream runs on.
+    Motion,
+    // 90: unit, a = the unit whose model position it takes, x - 512.
+    MoveTo,
   } kind = Kind::Dialogue;
   int unit = -1, a = 0, b = 0;
   // Virtual script time: Vm::tick() count at emission, less the ticks of the settle passes that emitted nothing (a 2D delay of n advances

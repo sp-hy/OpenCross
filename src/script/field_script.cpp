@@ -127,6 +127,7 @@ std::optional<Insn> decode_insn(ByteSpan code, u32 off, std::string* error) {
     if (pos > payload_end) return fail(std::format("operands run past the extension payload @{:04X}", off));
     pos = payload_end;
   }
+  if (key == kPrefixOnly) pos = off + 1;
   if (pos > size) return fail(std::format("operands run past end @{:04X}", off));
   Insn ins;
   ins.off = off;

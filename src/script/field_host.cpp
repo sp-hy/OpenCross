@@ -106,6 +106,7 @@ void NullHost::play_sfx(int, int, int, int, int) { NOTE("play_sfx"); }
 void NullHost::sfx_volume(int, int, int) { NOTE("sfx_volume"); }
 void NullHost::fade_master_volume(int, int) { NOTE("fade_master_volume"); }
 void NullHost::named_effect(NamedOp, std::string_view, int) { NOTE("named_effect"); }
+void NullHost::attach_effect_to_point(std::string_view, int, int) { NOTE("attach_effect_to_point"); }
 void NullHost::play_movie(int, int) { NOTE("play_movie"); }
 bool NullHost::movie_playing() { NOTE("movie_playing"); return false; }
 void NullHost::request_battle(int, int, int, bool) { NOTE("request_battle"); }

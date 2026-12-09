@@ -320,7 +320,7 @@ void FieldVM::relink_party_entity(int char_id) {
 // Executes one record: up to `budget_` instructions (8 plus the bonuses ops grant) and kCallCap handler calls per tick,
 // or to completion in run mode (INIT). A record that yields or ends stops the loop. Afterwards the watchdog counters
 // are updated: an instruction that waits in place counts as `stuck`, a dispatch that starts at the same pc as the
-// previous one as a `loop`; parking and timer ops (WAIT, STOP_EXEC, UPDATE_CHARACTER_STOP, FE 16) wait by design.
+// previous one as a `loop`; parking and timer ops (WAIT, STOP_EXEC, UPDATE_CHARACTER_STOP) wait by design.
 void FieldVM::dispatch(int ent, int rec_index, bool run_mode) {
   ent_ = ent;
   self_ = &ents_[static_cast<size_t>(ent)];
@@ -382,7 +382,7 @@ void FieldVM::dispatch(int ent, int rec_index, bool run_mode) {
   if (run_mode && !ended_ && rec_->state != kRecIdle) release();
   if (!run_mode && !ended_ && rec_->state != kRecIdle) {
     const u8 op0 = mod_.code_byte(start_pc);
-    const bool timer = op0 == 0x2D || op0 == 0x3B || op0 == 0x0B || (op0 == 0xFE && mod_.code_byte(start_pc + 1) == 0x16);
+    const bool timer = op0 == 0x2D || op0 == 0x3B || op0 == 0x0B;
     if (timer) {
       rec_->stuck = rec_->loops = 0;
     } else {
@@ -427,7 +427,7 @@ FieldVM::SceneState FieldVM::scene_state(u32 stall, bool scene_only) const {
     for (const ScriptRecord& record : ents_[ent].rec) {
       if (record.state >= 7 || (scene_only && !record.scene)) continue;
       const u8 op = mod_.code_byte(record.pc);
-      if (op == 0x0B || op == 0x3B || (op == 0xFE && mod_.code_byte(record.pc + 1) == 0x16)) continue;
+      if (op == 0x0B || op == 0x3B) continue;
       // A touch record the trigger pass queued this tick and that has not run yet: the leader standing in a touch range (a box
       // entity's talk box is its touch box too) queues it again every tick, so only one that runs on (yields) is the scene's.
       if (record.id == 3 && record.state == 4 && record.last_start_pc == kNoPc) continue;

@@ -211,6 +211,17 @@ void BattleView::script_event(const battle::pac::Event& event) {
         if (visual.script_kind == kIdle) start_idle(event.unit);
       }
       break;
+    // 3C / A9: clip a cut in on the model; the anmseq stream is left running.
+    case EK::Motion:
+      if (unit_ok && vis_[static_cast<size_t>(event.unit)].has_model) vis_[static_cast<size_t>(event.unit)].pose.play(event.a, 0);
+      break;
+    // 90: the model takes unit a's position, 512 units further along -x, at once.
+    case EK::MoveTo:
+      if (unit_ok && event.a >= 0 && event.a < battle::kUnits && bunit(event.a).present) {
+        const Visual& source = vis_[static_cast<size_t>(event.a)];
+        begin_move(event.unit, source.x - 512.0f, source.z, 0, false, source.y);
+      }
+      break;
     case EK::Anim:  // 58 / 5A: start script a; b = 1: only when no anmseq stream runs
       if (unit_ok) {
         Visual& visual = vis_[static_cast<size_t>(event.unit)];

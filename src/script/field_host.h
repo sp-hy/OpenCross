@@ -381,6 +381,8 @@ class FieldHost {
   // FE 1D
   virtual void fade_master_volume(int frames, int volume) = 0;
   virtual void named_effect(NamedOp op, std::string_view name, int ent) = 0;
+  // DE: as 9B, the emitter anchored at the joint of attach point `point` of entity `ent`'s model
+  virtual void attach_effect_to_point(std::string_view name, int ent, int point) = 0;
   // 7E D4; `flags`: D4's second operand (7E: 0)
   virtual void play_movie(int index, int flags) = 0;
   // 7F wait
@@ -587,6 +589,7 @@ class NullHost : public FieldHost {
   void sfx_volume(int slot, int frames, int volume) override;
   void fade_master_volume(int frames, int volume) override;
   void named_effect(NamedOp op, std::string_view name, int ent) override;
+  void attach_effect_to_point(std::string_view name, int ent, int point) override;
   void play_movie(int index, int flags) override;
   bool movie_playing() override;
   void request_battle(int battle_id, int arg, int flags, bool scene_op) override;

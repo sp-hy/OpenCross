@@ -1828,6 +1828,11 @@ void test_stuck_watchdog() {
   CHECK(vm.stuck_records(500).empty());
   CHECK(!FieldVM::describe(stuck[0]).empty());
 }
+
+void patch_word(Asm& script, size_t at, u16 value) {
+  script.code[at] = static_cast<u8>(value);
+  script.code[at + 1] = static_cast<u8>(value >> 8);
+}
 }  // namespace
 
 // 3C (model entity), A9 (target resolves) and FE 78 (song started) each add 1 to the tick budget: behind a WAIT_FRAME, the op and
@@ -2288,6 +2293,130 @@ void test_walk_to_wait_form_keeps_free_height() {
   CHECK((vm.entity(0).flags38 & kFreeHeight) != 0);
 }
 
+// 52 / 53 fall through when the operand equals the whole held-keys word (52) or the key latch (53), and jump otherwise.
+void test_key_equal_jumps() {
+  Asm script;
+  const u16 init = script.here();
+  std::vector<size_t> targets;
+  const std::array<std::array<int, 3>, 4> tests = {{{0x52, 0x0005, 1}, {0x52, 0x0001, 2}, {0x53, 0x0004, 3}, {0x53, 0x0005, 4}}};
+  for (const auto& [op, keys, var] : tests) {
+    script.raw({op}).word(keys);
+    targets.push_back(script.code.size());
+    script.word(0);
+    script.set(V(var), 1);
+    patch_word(script, targets.back(), script.here());
+  }
+  script.stop();
+  KeyHost host;
+  host.held = 0x0005;
+  host.latch = 0x0004;
+  FieldVM vm(host);
+  vm.load(make_module(script, {{{{0, init}}}}));
+  CHECK_EQ(vm.var(V(1)), 1);
+  CHECK_EQ(vm.var(V(2)), 0);
+  CHECK_EQ(vm.var(V(3)), 1);
+  CHECK_EQ(vm.var(V(4)), 0);
+}
+
+// 57 / 58 call their target when the controlled entity is inside the region (58 with the height band) and step on otherwise; with
+// the 4-entry call stack full they step on as well.
+void test_region_calls() {
+  class RegionHost : public NullHost {
+   public:
+    bool inside = false;
+    int band_tests = 0;
+    bool region_test(int, int, bool band) override {
+      band_tests += band;
+      return inside;
+    }
+  };
+  for (const int op : {0x57, 0x58}) {
+    for (const bool inside : {false, true}) {
+      Asm script;
+      const u16 init = script.here();
+      script.raw({op, 0});
+      const size_t target = script.code.size();
+      script.word(0);
+      script.inc(V(0)).stop();
+      patch_word(script, target, script.here());
+      script.inc(V(1)).ret();
+      RegionHost host;
+      host.inside = inside;
+      FieldVM vm(host);
+      vm.load(make_module(script, {{{{0, init}}}}));
+      CHECK_EQ(vm.var(V(0)), 1);
+      CHECK_EQ(vm.var(V(1)), inside ? 1 : 0);
+      CHECK_EQ(host.band_tests, op == 0x58 ? 1 : 0);
+    }
+  }
+  Asm nested;
+  const u16 init = nested.here();
+  std::vector<size_t> calls;
+  for (int depth = 0; depth < 4; ++depth) {
+    nested.raw({0x05});
+    calls.push_back(nested.code.size());
+    nested.word(0);
+    nested.ret();
+    patch_word(nested, calls.back(), nested.here());
+  }
+  nested.raw({0x57, 0});
+  const size_t target = nested.code.size();
+  nested.word(0);
+  nested.inc(V(0)).ret();
+  patch_word(nested, target, nested.here());
+  nested.inc(V(1)).ret();
+  RegionHost host;
+  host.inside = true;
+  FieldVM vm(host);
+  vm.load(make_module(nested, {{{{0, init}}}}));
+  CHECK_EQ(vm.var(V(0)), 1);
+  CHECK_EQ(vm.var(V(1)), 0);
+}
+
+// FE 16 is one byte: pc stops on its sub-opcode byte, which then runs as main opcode 16 (CLEAR_BIT) with the bytes after it.
+void test_fe16_prefix_only() {
+  Asm script;
+  const u16 init = script.here();
+  script.set(V(0), 0xFF);
+  const u16 fe16 = script.here();
+  script.raw({0xFE, 0x16}).word(V(0)).word(3).raw({0x40});
+  script.set(V(1), 1).stop();
+  const auto insn = decode_insn(script.code, fe16);
+  CHECK(insn.has_value() && insn->length == 1);
+  NullHost host;
+  FieldVM vm(host);
+  vm.load(make_module(script, {{{{0, init}}}}));
+  CHECK_EQ(vm.var(V(0)), 0xF7);
+  CHECK_EQ(vm.var(V(1)), 1);
+}
+
+// DE "name" c U: the emitter goes to the host with the entity and the attach point (an immediate or a variable); no entity (FC), no
+// call; pc += 8 either way.
+void test_attach_effect_to_point() {
+  struct PointHost : NullHost {
+    std::vector<std::tuple<std::string, int, int>> calls;
+    void attach_effect_to_point(std::string_view name, int ent, int point) override { calls.emplace_back(std::string(name), ent, point); }
+  } host;
+  Asm script;
+  const u16 init = script.here();
+  script.set(V(2), 5);
+  script.raw({0xDE, 'n', 'a', 'm', '1', 0xFB}).word(0x8003);
+  script.raw({0xDE, 'n', 'a', 'm', '1', 0xFC}).word(0x8004);
+  script.raw({0xDE, 'n', 'a', 'm', '2', 0x00}).word(V(2));
+  script.set(V(1), 1).stop();
+  FieldVM vm(host);
+  vm.load(make_module(script, {{{{0, init}}}}));
+  CHECK_EQ(static_cast<int>(host.calls.size()), 2);
+  if (host.calls.size() == 2) {
+    CHECK(std::get<0>(host.calls[0]) == "nam1");
+    CHECK_EQ(std::get<1>(host.calls[0]), 0);
+    CHECK_EQ(std::get<2>(host.calls[0]), 3);
+    CHECK(std::get<0>(host.calls[1]) == "nam2");
+    CHECK_EQ(std::get<2>(host.calls[1]), 5);
+  }
+  CHECK_EQ(vm.var(V(1)), 1);
+}
+
 int main() {
   test_status_read_skips_nobody();
   test_character_operands_by_own_id();
@@ -2349,6 +2478,10 @@ int main() {
   test_scene_state_cycling();
   test_scene_state_inactive_self();
   test_forced_branches();
+  test_key_equal_jumps();
+  test_region_calls();
+  test_fe16_prefix_only();
+  test_attach_effect_to_point();
   if (failures) {
     std::printf("%d failure(s)\n", failures);
     return 1;
