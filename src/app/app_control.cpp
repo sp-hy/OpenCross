@@ -94,6 +94,12 @@ void App::control_reply(const std::string& line) {
 // The same start as a [Debug] Room boot without the game flow (App::init_start_state), or as a [Debug] Battle boot, then the route from
 // its first line.
 void App::control_restart() {
+  // A controlled run plays its ticks without presenting, and the release queue empties only with presented frames: the textures the
+  // run before let go (and the ones the new start lets go of, the last battle's or room's) are released at the end, once the GPU is idle.
+  struct DrainAtEnd {
+    render::GpuContext& ctx;
+    ~DrainAtEnd() { ctx.drain_releases(); }
+  } drain_at_end{ctx};
   std::string err;
   route = game::Route{};
   if (!route.load(config.debug_script, &err)) control_reply("failed 0 " + err);
