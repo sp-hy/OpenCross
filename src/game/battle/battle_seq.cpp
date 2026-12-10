@@ -171,11 +171,11 @@ bool Vm::start(const Table* table, int entry, int variant) {
 
 int Vm::rd(int idx) const {
   idx &= 0xFF;
-  return (idx & 0x80) ? globals_[static_cast<size_t>(idx & 0x7F)] : vars_[static_cast<size_t>(idx & 0x7F)];
+  return (idx & 0x80) ? globals()[static_cast<size_t>(idx & 0x7F)] : vars_[static_cast<size_t>(idx & 0x7F)];
 }
 void Vm::wr(int idx, int value) {
   idx &= 0xFF;
-  ((idx & 0x80) ? globals_ : vars_)[static_cast<size_t>(idx & 0x7F)] = static_cast<s16>(value);
+  ((idx & 0x80) ? globals() : vars_)[static_cast<size_t>(idx & 0x7F)] = static_cast<s16>(value);
 }
 
 // Relative wait. counter < 1: arm (counter += ticks) and finish at once only if the sum is already <= 0.
@@ -267,7 +267,7 @@ int Vm::step(const Ctx& ctx, std::vector<Event>& out) {
   if (op < 0 || op > 0xAC) return end();
   const int len = kLen[op];
   if (trace) trace(pc, &words[static_cast<size_t>(pc)], std::min(len, static_cast<int>(words.size()) - pc));
-  if (sink) sink(*this, table_, pc, &words[static_cast<size_t>(pc)], std::min(len, static_cast<int>(words.size()) - pc));
+  if (sink && !probe) sink(*this, table_, pc, &words[static_cast<size_t>(pc)], std::min(len, static_cast<int>(words.size()) - pc));
   auto emit = [&](Event::Kind kind, int a = 0, int b = 0, int c = 0, int d = 0, u32 tag = 0) {
     Event event;
     event.kind = kind;
@@ -312,14 +312,14 @@ int Vm::step(const Ctx& ctx, std::vector<Event>& out) {
     case 0x09: return wait_ticks(arg(1)) ? 2 : 0;
     case 0x45:  // op 09, and a finished wait of anything but the attacker's own program clears the chain state of GetHokanFrame
       if (!wait_ticks(arg(1))) return 0;
-      if (!(table_->is_atk() && variant_ == 0)) prev_action_ = -1;
+      if (!(table_->is_atk() && variant_ == 0)) prev_action() = -1;
       return 2;
     case 0x8A: return wait_ticks(rd(arg(1)) & 0x1FFF) ? 2 : 0;
     case 0x0A: return wait_total((anim_frames_ - 1) * 4, 0) ? 1 : 0;
     case 0x42: return wait_total((anim_frames_ - 1) * 4, arg(1)) ? 2 : 0;
     case 0x4E:  // op 42, same reset as 0x45
       if (!wait_total((anim_frames_ - 1) * 4, arg(1))) return 0;
-      if (!(table_->is_atk() && variant_ == 0)) prev_action_ = -1;
+      if (!(table_->is_atk() && variant_ == 0)) prev_action() = -1;
       return 2;
     case 0x4D: return wait_total(move_ticks_, arg(1)) ? 2 : 0;
 
@@ -366,10 +366,10 @@ int Vm::step(const Ctx& ctx, std::vector<Event>& out) {
       int blend = 4;
       if (model_table) {
         const int hand = ctx.action_b & 1, act = ctx.action_a;
-        blend = model_table->hokan_word((((hand ^ 1) + (prev_action_ + 1) * 2) * 8 + act * 2 + hand)) & 0xFF;
+        blend = model_table->hokan_word((((hand ^ 1) + (prev_action() + 1) * 2) * 8 + act * 2 + hand)) & 0xFF;
       }
       wr(arg(1), blend);
-      prev_action_ = ctx.action_a;
+      prev_action() = ctx.action_a;
       return 2;
     }
     case 0x47: wr(arg(2), ctx.hit_code); return 3;
@@ -397,13 +397,13 @@ int Vm::step(const Ctx& ctx, std::vector<Event>& out) {
     case 0x7D: emit(Event::Sequence, 0, 0, 0, 0, tag_of(static_cast<s16>(arg(1)), static_cast<s16>(arg(2)))); return len;
     case 0x68: {  // as 0x7D, but not again while the last name started (first three bytes) is the same one; 0x7E forgets it
       const u32 tag = tag_of(static_cast<s16>(arg(1)), static_cast<s16>(arg(2)));
-      if ((seq_last_ & 0xFFFFFF) != (tag & 0xFFFFFF)) {
+      if ((seq_last() & 0xFFFFFF) != (tag & 0xFFFFFF)) {
         emit(Event::Sequence, 0, 0, 0, 0, tag);
-        seq_last_ = tag;
+        seq_last() = tag;
       }
       return len;
     }
-    case 0x7E: seq_last_ = 0; return len;
+    case 0x7E: seq_last() = 0; return len;
     // The script pointer moves on one word and the script yields (a one-tick wait).
     case 0x9C: pc_ = pc + 1; return 0;
     case 0x50: emit(Event::Camera, 0, 0, 0, 0, tag_of(static_cast<s16>(arg(1)), static_cast<s16>(arg(2)))); return len;
