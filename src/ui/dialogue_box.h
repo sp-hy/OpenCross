@@ -446,8 +446,11 @@ class DialogueDemo {
   int room_ = 27, msg_ = 15;
   // Page last reported to on_page (-1 = none shown).
   int voice_page_ = -1;
+  // Page last emitted to the debug log (-1 = none shown).
+  int dialogue_page_ = -1;
   // The `speaker` argument of the last show().
   int show_speaker_ = 0;
+  void dialogue_sync();
   void voice_sync();
   // The shown message's log entry, waiting for its window to close (on_logged).
   bool log_pending_ = false;

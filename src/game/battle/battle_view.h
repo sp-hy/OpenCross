@@ -1966,6 +1966,8 @@ class BattleView {
     float x = 0, y = 0, ty = 0;
     int cells = 1, lines = 1;
     int open = 0;
+    int logged_page = -1;
+    int speaker = -1;
     std::string item;
     bool sys = false;
     float rect_w() const { return sys ? 256.0f : static_cast<float>(cells * 12 & ~3); }
