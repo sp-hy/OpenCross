@@ -1011,6 +1011,115 @@ void test_disc_text() {
   CHECK(!other.from_disc());
 }
 
+// Dialogue debug-log page cleaning: strips speaker headers ("Name\n「", "Name:\n", "Name：\n") and unclosed opening "「",
+// collapses line breaks and fullwidth/NBSP spaces to single ASCII spaces, keeps inline closed quotations and narrator lines,
+// and resolves character speaker names back to speaker ids.
+void test_dialogue_page_clean() {
+  std::string speaker;
+  CHECK(import::clean_dialogue_page("イレーネス\n「どうしたのです、\n　セルジュ、\n　ぼぉっとして？", &speaker) ==
+        "どうしたのです、 セルジュ、 ぼぉっとして？");
+  CHECK(speaker == "イレーネス");
+  CHECK(import::clean_dialogue_page("　これからが本番です。\n　死にたくないなら、\n　気をぬくんじゃないですよ。", &speaker) ==
+        "これからが本番です。 死にたくないなら、 気をぬくんじゃないですよ。");
+  CHECK(speaker.empty());
+  CHECK(import::clean_dialogue_page("かつてこのエルニドの島々は、\n偉大なる６匹の龍たちに\n統べられていたという……。", &speaker) ==
+        "かつてこのエルニドの島々は、 偉大なる６匹の龍たちに 統べられていたという……。");
+  CHECK(speaker.empty());
+  CHECK(import::clean_dialogue_page("眠れる龍と人と運命との、\n最後の戦いがはじまる……。\nセルジュよ、その時おまえは\nどの側に立っておる？", &speaker) ==
+        "眠れる龍と人と運命との、 最後の戦いがはじまる……。 セルジュよ、その時おまえは どの側に立っておる？");
+  CHECK(speaker.empty());
+  CHECK(import::clean_dialogue_page("Miki:\nWhat is it,\nSerge?\nYou look troubled.", &speaker) ==
+        "What is it, Serge? You look troubled.");
+  CHECK(speaker == "Miki");
+  CHECK(import::clean_dialogue_page("Leena\xC2\xA0:\nQu'est-ce qui se passe, Serge\xC2\xA0?", &speaker) ==
+        "Qu'est-ce qui se passe, Serge ?");
+  CHECK(speaker == "Leena");
+  CHECK(import::clean_dialogue_page("ラディウス\n「まずは「攻撃」を選んで敵をなぐるのが基本じゃ。", &speaker) ==
+        "まずは「攻撃」を選んで敵をなぐるのが基本じゃ。");
+  CHECK(speaker == "ラディウス");
+  CHECK(import::clean_dialogue_page("\n「一発当たる毎に、次の攻撃の命中\n　率が、それぞれ高くなるはずじゃ。", &speaker) ==
+        "一発当たる毎に、次の攻撃の命中 率が、それぞれ高くなるはずじゃ。");
+  CHECK(speaker.empty());
+  CHECK(import::clean_dialogue_page("「エントリナンバー１番、", &speaker) == "エントリナンバー１番、");
+  CHECK(speaker.empty());
+  CHECK(import::clean_dialogue_page("こいつ、\n「凍てついた炎」を", &speaker) == "こいつ、 「凍てついた炎」を");
+  CHECK(speaker.empty());
+  CHECK(import::clean_dialogue_page(" \n　\t ", &speaker).empty());
+
+  // strip_colon_header = false preserves item/system lines and later-page narrative colons while still stripping JP "Name\n「".
+  CHECK(import::clean_dialogue_page("Serge findet:\nHeiltrank!", &speaker, false) == "Serge findet: Heiltrank!");
+  CHECK(speaker.empty());
+  CHECK(import::clean_dialogue_page("Oh, you mean my lesser half:\nmy husband.", &speaker, false) ==
+        "Oh, you mean my lesser half: my husband.");
+  CHECK(speaker.empty());
+  CHECK(import::clean_dialogue_page("ジンジルクス\n「なんじら、", &speaker, false) == "なんじら、");
+  CHECK(speaker == "ジンジルクス");
+
+  // Exclamations, em-dashes, and unclosed guillemets are sentences rather than speaker headers; closed-quote speaker names still strip.
+  CHECK(import::clean_dialogue_page("¡Lo siento! Sin stock de:\nPoción.", &speaker) == "¡Lo siento! Sin stock de: Poción.");
+  CHECK(speaker.empty());
+  CHECK(import::clean_dialogue_page("«Próximamente:\n¡Los Magical Dreamers!»", &speaker) == "«Próximamente: ¡Los Magical Dreamers!»");
+  CHECK(speaker.empty());
+  CHECK(import::clean_dialogue_page("—Serge se pregunta qué es mejor:\nAyudar.", &speaker) == "—Serge se pregunta qué es mejor: Ayudar.");
+  CHECK(speaker.empty());
+  CHECK(import::clean_dialogue_page("«\xC2\xA0Teddy\xC2\xA0» (Yutaka Sano)\xC2\xA0:\nSalut\xC2\xA0!", &speaker) == "Salut !");
+  CHECK(speaker == "«\xC2\xA0Teddy\xC2\xA0» (Yutaka Sano)");
+
+  import::LangTables tables;
+  tables.set_table("sysmes", "#\tText\tJP\tEN\n0x010008\t\tゾア\tZoah\n0x010010\t\tラディウス\tRadius\n0x010021\t\tイレーネス\tIrenes\n");
+  CHECK(tables.speaker_id_for_name("ラディウス", import::Lang::Jp) == 16);
+  CHECK(tables.speaker_id_for_name("イレーネス", import::Lang::Jp) == 33);
+  CHECK(tables.speaker_id_for_name("Radius", import::Lang::En) == 16);
+  CHECK(tables.speaker_id_for_name("ZOAH", import::Lang::En) == 8);
+  CHECK(tables.speaker_id_for_name("Solt", import::Lang::En) == -1);
+  CHECK(tables.speaker_id_for_name("", import::Lang::En) == -1);
+
+  // Per-page extraction from unflattened + flattened room messages.
+  import::LangTables room_tables;
+  room_tables.set_table("sysmes",
+                        "#\tText\tJP\tEN\tDE\n"
+                        "0x000001\t\tポーション\tPotion\tHeiltrank\n"
+                        "0x010000\t\tセルジュ\tSerge\tSerge\n"
+                        "0x01000A\t\tコルチャ\tKorcha\tKorcha\n"
+                        "0x010011\t\tファルガ\tFargo\tFargo\n");
+  import::SpeakerSource sp_src;
+  sp_src.party_char = [](int slot) { return slot == 0 ? 0 : -1; };
+  auto run_extract = [&](std::string_view markup, import::Lang lang, int show_speaker = 0) {
+    import::Message raw = import::parse_markup(markup, lang);
+    import::TextContext ctx = room_tables.make_context(lang);
+    ctx.script_item = [&](int) { return room_tables.item_name(1, lang); };
+    import::Message flat = import::flatten(raw, ctx);
+    return import::extract_dialogue_pages(raw, flat, room_tables, lang, show_speaker, show_speaker, &sp_src);
+  };
+  {
+    const auto pages = run_extract("{PARTY0%} findet:\\n{color(2)}{itemwork(0)}{color(0)}!{mend}", import::Lang::De);
+    CHECK(pages.size() == 1 && pages[0].text == "Serge findet: Heiltrank!" && pages[0].speaker == -1);
+  }
+  {
+    const auto pages = run_extract("{PARTY0%} found\\n{color(2)}{itemwork(0)}{color(0)}!{mend}", import::Lang::En);
+    CHECK(pages.size() == 1 && pages[0].text == "Serge found Potion!" && pages[0].speaker == -1);
+  }
+  {
+    const auto pages = run_extract("{KORCHA%}'s Ma:\\nOh my, who are you?{mend}", import::Lang::En);
+    CHECK(pages.size() == 1 && pages[0].text == "Oh my, who are you?" && pages[0].speaker == -1);
+  }
+  {
+    const auto pages = run_extract("Sound of a gong{bpage}\\n{FARGO%}:\\nArr!{bpage}\\nWell, who cares?{mend}", import::Lang::En);
+    CHECK(pages.size() == 3);
+    CHECK(pages[0].text == "Sound of a gong" && pages[0].speaker == -1);
+    CHECK(pages[1].text == "Arr!" && pages[1].speaker == 17);
+    CHECK(pages[2].text == "Well, who cares?" && pages[2].speaker == 17);
+  }
+  {
+    const auto pages = run_extract("Hello.{bpage}\\nOh, you mean my lesser half:\\nmy husband.{mend}", import::Lang::En);
+    CHECK(pages.size() == 2 && pages[1].text == "Oh, you mean my lesser half: my husband.");
+  }
+  {
+    const auto pages = run_extract("{KORCHA%}\\n（こんなこともあるだろうから{mend}", import::Lang::Jp);
+    CHECK(pages.size() == 1 && pages[0].text == "（こんなこともあるだろうから" && pages[0].speaker == 10);
+  }
+}
+
 }  // namespace
 
 int main() {
@@ -1034,6 +1143,7 @@ int main() {
   test_window_opening();
   test_overlay_strings();
   test_disc_text();
+  test_dialogue_page_clean();
   if (failures) {
     std::printf("%d failure(s)\n", failures);
     return 1;

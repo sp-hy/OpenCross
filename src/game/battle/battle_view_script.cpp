@@ -441,6 +441,23 @@ void BattleView::story_begin(const ScriptMsg& msg, const std::string& actor) {
 
 void BattleView::tick_window(ScriptMsg& msg) {
   if (msg.open == 0) return;
+  if (!msg.sys && msg.open > 0 && msg.page < msg.pages.size() && static_cast<int>(msg.page) != msg.logged_page) {
+    msg.logged_page = static_cast<int>(msg.page);
+    const std::string actor = bunit(msg.unit).name;
+    const std::string expanded = smsg_strip_tags(smsg_expand(msg.pages[msg.page], 0x7FFFFFFF, actor, msg.item));
+    std::string speaker_name;
+    std::string text = import::clean_dialogue_page(expanded, &speaker_name, msg.page == 0);
+    if (msg.page > 0 && speaker_name.empty()) {
+      std::string cand_name;
+      std::string cand_text = import::clean_dialogue_page(expanded, &cand_name, true);
+      if (!cand_name.empty() && lang_tables_.speaker_id_for_name(cand_name, lang_) >= 0) {
+        speaker_name = std::move(cand_name);
+        text = std::move(cand_text);
+      }
+    }
+    if (!speaker_name.empty()) msg.speaker = lang_tables_.speaker_id_for_name(speaker_name, lang_);
+    if (!text.empty()) log::debug("dialogue: {} (speaker {}, face -1)", text, msg.speaker);
+  }
   if (audio::VoicePlayer* voices = audio::VoicePlayer::instance(); voices && !msg.sys) {
     voices->battle_sync(static_cast<int>(msg.page), msg.open < 0 || msg.page >= msg.pages.size());
     if (story_pending_)
