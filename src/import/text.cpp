@@ -1639,6 +1639,267 @@ std::u32string LangTables::default_name(int speaker, Lang lang) {
   return name;
 }
 
+int LangTables::speaker_id_for_name(std::string_view name, Lang lang) {
+  if (name.empty()) return -1;
+  const std::string needle = ascii_lower(name);
+  for (int id = 0; id < 50; ++id) {
+    if (id >= 44 && id <= 48) continue;
+    const std::string cand = ascii_lower(u32_to_utf8(default_name(id, lang)));
+    if (!cand.empty() && cand == needle) return id;
+  }
+  return -1;
+}
+
+std::string clean_dialogue_page(std::string_view raw, std::string* speaker_name, bool strip_colon_header) {
+  if (speaker_name) speaker_name->clear();
+  constexpr std::string_view kOpenQuote = "\xE3\x80\x8C";
+  constexpr std::string_view kCloseQuote = "\xE3\x80\x8D";
+  constexpr std::string_view kFullSpace = "\xE3\x80\x80";
+  constexpr std::string_view kNbsp = "\xC2\xA0";
+  constexpr std::string_view kFullColon = "\xEF\xBC\x9A";
+  constexpr std::string_view kInvExcl = "\xC2\xA1";
+  constexpr std::string_view kEmDash = "\xE2\x80\x94";
+  constexpr std::string_view kOpenGuil = "\xC2\xAB";
+  constexpr std::string_view kCloseGuil = "\xC2\xBB";
+
+  const auto blank_prefix = [&](std::string_view sv, bool include_nl) -> size_t {
+    if (sv.empty()) return 0;
+    const char ch = sv[0];
+    if (ch == ' ' || ch == '\t' || (include_nl && (ch == '\n' || ch == '\r'))) return 1;
+    if (sv.starts_with(kFullSpace)) return kFullSpace.size();
+    if (sv.starts_with(kNbsp)) return kNbsp.size();
+    return 0;
+  };
+  const auto trim_view = [&](std::string_view sv, bool include_nl) {
+    while (const size_t step = blank_prefix(sv, include_nl)) sv.remove_prefix(step);
+    while (!sv.empty()) {
+      const char ch = sv.back();
+      if (ch == ' ' || ch == '\t' || (include_nl && (ch == '\n' || ch == '\r'))) {
+        sv.remove_suffix(1);
+      } else if (sv.ends_with(kFullSpace)) {
+        sv.remove_suffix(kFullSpace.size());
+      } else if (sv.ends_with(kNbsp)) {
+        sv.remove_suffix(kNbsp.size());
+      } else {
+        break;
+      }
+    }
+    return sv;
+  };
+  const auto unclosed_open_quote = [&](std::string_view sv) {
+    if (!sv.starts_with(kOpenQuote)) return false;
+    int depth = 0;
+    for (size_t i = 0; i < sv.size();) {
+      if (sv.substr(i).starts_with(kOpenQuote)) {
+        ++depth;
+        i += kOpenQuote.size();
+      } else if (sv.substr(i).starts_with(kCloseQuote)) {
+        if (--depth == 0) return false;
+        i += kCloseQuote.size();
+      } else {
+        ++i;
+      }
+    }
+    return depth > 0;
+  };
+
+  std::string_view body = trim_view(raw, true);
+  bool stripped_header = false;
+  if (const size_t nl = body.find('\n'); nl != std::string_view::npos) {
+    const std::string_view first = trim_view(body.substr(0, nl), false);
+    const std::string_view rest = trim_view(body.substr(nl + 1), true);
+    if (!first.empty() && unclosed_open_quote(rest)) {
+      if (speaker_name) *speaker_name = std::string(first);
+      body = rest.substr(kOpenQuote.size());
+      stripped_header = true;
+    } else if (strip_colon_header && !first.empty()) {
+      std::string_view name;
+      if (first.ends_with(":")) name = trim_view(first.substr(0, first.size() - 1), false);
+      else if (first.ends_with(kFullColon)) name = trim_view(first.substr(0, first.size() - kFullColon.size()), false);
+      const bool looks_like_sentence = name.find('!') != std::string_view::npos || name.find(kInvExcl) != std::string_view::npos ||
+                                       name.starts_with(kEmDash) ||
+                                       (name.starts_with(kOpenGuil) && name.find(kCloseGuil) == std::string_view::npos);
+      if (!name.empty() && !looks_like_sentence) {
+        if (speaker_name) *speaker_name = std::string(name);
+        body = rest;
+        stripped_header = true;
+      }
+    }
+  }
+  if (!stripped_header && unclosed_open_quote(body)) body.remove_prefix(kOpenQuote.size());
+
+  std::string out;
+  out.reserve(body.size());
+  bool pending_space = false;
+  for (size_t i = 0; i < body.size();) {
+    if (const size_t step = blank_prefix(body.substr(i), true)) {
+      if (!out.empty()) pending_space = true;
+      i += step;
+      continue;
+    }
+    if (pending_space) {
+      out.push_back(' ');
+      pending_space = false;
+    }
+    out.push_back(body[i++]);
+  }
+  return out;
+}
+
+namespace {
+
+bool is_dialogue_formatting(TokKind kind) {
+  return kind == TokKind::Color || kind == TokKind::Italic || kind == TokKind::Speed || kind == TokKind::Case ||
+         kind == TokKind::Delay || kind == TokKind::Accent || kind == TokKind::Wait || kind == TokKind::AutoClose ||
+         kind == TokKind::FWait || kind == TokKind::FSet;
+}
+
+bool is_blank_u32(char32_t ch) { return ch == U' ' || ch == U'\t' || ch == U'\r' || ch == 0x3000u || ch == 0x00A0u; }
+
+struct PageHints {
+  int tag_speaker = -1;
+  bool item_line2 = false;
+  bool jp_thought_header = false;
+};
+
+// Inspects one unflattened page slice [from, to) for a pure character-tag speaker header on line 1 and an item token on line 2.
+PageHints inspect_dialogue_page(const std::vector<Token>& tokens, size_t from, size_t to, int last_speaker, const SpeakerSource* speakers) {
+  PageHints hints;
+  size_t cur = from;
+  bool hide = false;
+  while (cur < to) {
+    const Token& tok = tokens[cur];
+    if (is_dialogue_formatting(tok.kind) || tok.kind == TokKind::Newline) {
+      ++cur;
+      continue;
+    }
+    if (tok.kind == TokKind::HideName) {
+      hide = true;
+      ++cur;
+      continue;
+    }
+    if (tok.kind == TokKind::Text && std::all_of(tok.text.begin(), tok.text.end(), is_blank_u32)) {
+      ++cur;
+      continue;
+    }
+    break;
+  }
+  size_t nl = cur;
+  while (nl < to && tokens[nl].kind != TokKind::Newline) ++nl;
+  if (nl >= to) return hints;
+
+  size_t l2 = nl + 1;
+  char32_t l2_first = 0;
+  while (l2 < to) {
+    const Token& tok = tokens[l2];
+    if (is_dialogue_formatting(tok.kind) || tok.kind == TokKind::Newline || tok.kind == TokKind::HideName) {
+      ++l2;
+      continue;
+    }
+    if (tok.kind == TokKind::Text) {
+      auto it = std::find_if_not(tok.text.begin(), tok.text.end(), is_blank_u32);
+      if (it == tok.text.end()) {
+        ++l2;
+        continue;
+      }
+      l2_first = *it;
+    }
+    break;
+  }
+  if (l2 < to && (tokens[l2].kind == TokKind::ItemWork || tokens[l2].kind == TokKind::Item)) hints.item_line2 = true;
+
+  if (hide || cur >= nl) return hints;
+  const Token& first = tokens[cur];
+  int cand = -1;
+  if (first.kind == TokKind::Name) cand = first.arg == 10 && last_speaker == 18 ? 18 : first.arg;
+  else if (first.kind == TokKind::PartyName && speakers && speakers->party_char) cand = speakers->party_char(first.arg);
+  else if (first.kind == TokKind::PlayWork && first.arg == 0 && speakers && speakers->script_char) cand = speakers->script_char();
+  if (cand < 0) return hints;
+
+  std::u32string trail;
+  for (size_t k = cur + 1; k < nl; ++k) {
+    const Token& tok = tokens[k];
+    if (is_dialogue_formatting(tok.kind)) continue;
+    if (tok.kind != TokKind::Text) return hints;
+    for (char32_t ch : tok.text)
+      if (!is_blank_u32(ch)) trail.push_back(ch);
+  }
+  if (trail == U":" || trail == U"\xFF1A") {
+    hints.tag_speaker = cand;
+  } else if (trail.empty() && (l2_first == 0x300Cu || l2_first == 0xFF08u)) {
+    hints.tag_speaker = cand;
+    hints.jp_thought_header = l2_first == 0xFF08u;
+  }
+  return hints;
+}
+
+}  // namespace
+
+std::vector<DialoguePage> extract_dialogue_pages(const Message& raw, const Message& flat, LangTables& tables, Lang lang,
+                                                 int show_speaker, int last_speaker, const SpeakerSource* speakers,
+                                                 const std::function<std::string(int)>& button_name) {
+  std::vector<std::string> raw_pages(1);
+  for (const Token& token : flat.tokens) {
+    if (token.kind == TokKind::Text) {
+      raw_pages.back() += u32_to_utf8(token.text);
+    } else if (token.kind == TokKind::Newline) {
+      raw_pages.back() += '\n';
+    } else if (token.kind == TokKind::Page) {
+      raw_pages.emplace_back();
+    } else if (token.kind == TokKind::End) {
+      break;
+    } else if (token.kind == TokKind::Button && token.arg >= 0 && token.arg <= 3 && button_name) {
+      raw_pages.back() += button_name(token.arg);
+    }
+  }
+
+  std::vector<std::pair<size_t, size_t>> msg_pages;
+  size_t start = 0;
+  for (size_t i = 0; i < raw.tokens.size(); ++i) {
+    if (raw.tokens[i].kind == TokKind::Page) {
+      msg_pages.emplace_back(start, i);
+      start = i + 1;
+    } else if (raw.tokens[i].kind == TokKind::End) {
+      msg_pages.emplace_back(start, i);
+      start = raw.tokens.size();
+      break;
+    }
+  }
+  if (start < raw.tokens.size() || msg_pages.empty()) msg_pages.emplace_back(start, raw.tokens.size());
+
+  std::vector<DialoguePage> pages;
+  pages.reserve(raw_pages.size());
+  int cur_speaker = show_speaker > 0 ? show_speaker : -1;
+  for (size_t i = 0; i < raw_pages.size(); ++i) {
+    const PageHints hints =
+        i < msg_pages.size() ? inspect_dialogue_page(raw.tokens, msg_pages[i].first, msg_pages[i].second, last_speaker, speakers) : PageHints{};
+    std::string_view page_raw = raw_pages[i];
+    if (hints.jp_thought_header) {
+      while (!page_raw.empty() && (page_raw.front() == '\n' || page_raw.front() == '\r')) page_raw.remove_prefix(1);
+      if (const size_t nl = page_raw.find('\n'); nl != std::string_view::npos) page_raw.remove_prefix(nl + 1);
+    }
+    std::string header_name;
+    const bool strip_colon = !hints.item_line2 && (i == 0 || hints.tag_speaker >= 0);
+    std::string cleaned = clean_dialogue_page(page_raw, &header_name, strip_colon);
+    if (i > 0 && !hints.item_line2 && !strip_colon && header_name.empty()) {
+      std::string cand_name;
+      std::string cand_cleaned = clean_dialogue_page(page_raw, &cand_name, true);
+      if (!cand_name.empty() && tables.speaker_id_for_name(cand_name, lang) >= 0) {
+        header_name = std::move(cand_name);
+        cleaned = std::move(cand_cleaned);
+      }
+    }
+    if (hints.tag_speaker >= 0) {
+      cur_speaker = hints.tag_speaker;
+    } else if (!header_name.empty()) {
+      if (const int id = tables.speaker_id_for_name(header_name, lang); id >= 0) cur_speaker = id;
+      else if (i == 0 && show_speaker <= 0) cur_speaker = -1;
+    }
+    pages.push_back({std::move(cleaned), cur_speaker});
+  }
+  return pages;
+}
+
 std::u32string LangTables::item_name(int item_id, Lang lang) {
   const std::string* text = sysmes(static_cast<u32>(item_id), lang);
   return text ? utf8_to_u32(*text) : std::u32string();

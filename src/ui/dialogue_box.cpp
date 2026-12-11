@@ -1167,6 +1167,8 @@ struct DialogueDemo::Impl {
   import::JpGlyphs guest_glyphs;
   // Plain text of the open message (Text tokens, newlines as spaces).
   std::string plain;
+  // Cleaned per-page text and speaker id (-1 none) of the open room message for debug logging.
+  std::vector<import::DialoguePage> pages;
   bool status_on = true;
   bool classic() const { return mode == ArtMode::Original; }
   // Message faces (0x43A060 glyph loop): JP kt_70, else gn_70 with gn_italic_70 for italic glyphs.
@@ -1241,8 +1243,10 @@ void DialogueDemo::show_text(const import::Message& flat) {
   room_ = -1;
   msg_ = 0;
   voice_page_ = -1;
+  dialogue_page_ = -1;
   log_pending_ = false;
   impl.plain.clear();
+  impl.pages.clear();
   for (const import::Token& token : flat.tokens)
     if (token.kind == import::TokKind::Text) impl.plain += import::u32_to_utf8(token.text);
     else if (token.kind == import::TokKind::Newline) impl.plain += ' ';
@@ -1261,6 +1265,8 @@ void DialogueDemo::show(int room_id, int msg_index, int speaker, int line_speake
   msg_ = std::max(0, msg_index);
   show_speaker_ = speaker;
   voice_page_ = -1;
+  dialogue_page_ = -1;
+  impl.pages.clear();
   const import::Lang lang = impl.lang;
 
   // Text = lang.dat in every language and art mode (RDE never draws the PS1 glyph stream; it only parses it for timing).
@@ -1332,6 +1338,12 @@ void DialogueDemo::show(int room_id, int msg_index, int speaker, int line_speake
   for (const import::Token& token : flat.tokens)
     if (token.kind == import::TokKind::Text) impl.plain += import::u32_to_utf8(token.text);
     else if (token.kind == import::TokKind::Newline || token.kind == import::TokKind::Page) impl.plain += ' ';
+  const auto button_name = [this, lang](int arg) {
+    const int source = platform::map_source(platform::active_map(), arg);
+    const std::string* name = tables_.sysmes(0x1Bu << 16 | static_cast<u32>(source), lang);
+    return name ? *name : std::string();
+  };
+  impl.pages = import::extract_dialogue_pages(msg, flat, tables_, lang, show_speaker_, impl.last_speaker, &speakers, button_name);
   log_pending_ = static_cast<bool>(on_logged);
   if (log_pending_) {
     log_entry_ = {};
@@ -1398,6 +1410,7 @@ void DialogueDemo::show(int room_id, int msg_index, int speaker, int line_speake
 void DialogueDemo::update(float dt, TextPace pace) {
   impl_->box.update(dt, pace);
   if (script_set && impl_->box.digit_entry()) script_set(kDigitEntryVar, impl_->box.digit_value());
+  dialogue_sync();
   voice_sync();
   log_sync();
 }
@@ -1418,6 +1431,24 @@ void DialogueDemo::log_sync() {
   if (box.chosen() >= 0) log_entry_.choice = import::u32_to_utf8(box.chosen_text());
   on_logged(std::move(log_entry_));
   log_entry_ = {};
+}
+
+void DialogueDemo::dialogue_sync() {
+  if (room_ < 0 || impl_->box.label()) return;
+  if (impl_->box.is_open()) {
+    const int pg = impl_->box.page_index();
+    if (pg != dialogue_page_) {
+      dialogue_page_ = pg;
+      if (pg >= 0 && static_cast<size_t>(pg) < impl_->pages.size() && !impl_->pages[static_cast<size_t>(pg)].text.empty()) {
+        const auto& page = impl_->pages[static_cast<size_t>(pg)];
+        const int face = impl_->box.shown_portrait();
+        const int sp = page.speaker >= 0 ? page.speaker : face == 0 ? 0 : face == 49 ? 49 : -1;
+        log::debug("dialogue: {} (speaker {}, face {})", page.text, sp, face);
+      }
+    }
+  } else {
+    dialogue_page_ = -1;
+  }
 }
 
 void DialogueDemo::voice_sync() {
@@ -1476,6 +1507,7 @@ const std::string& DialogueDemo::text() const { return impl_->plain; }
 void DialogueDemo::set_portrait_set(const std::string& set) { impl_->box.set_portrait_set(set); }
 void DialogueDemo::close() {
   impl_->box.close();
+  dialogue_page_ = -1;
   voice_sync();
   log_sync();
 }

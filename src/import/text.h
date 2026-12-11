@@ -99,6 +99,12 @@ Message flatten(const Message& message, const TextContext& ctx);
 // Debug rendering of a token list (one compact line), e.g. `[txt "Hi"][nl][wait 20][page]`.
 std::string describe(const Message& message);
 
+// Normalises one displayed dialogue page for debug logging: strips a leading speaker header ("Name\n「" or, when
+// `strip_colon_header` is true, "Name:\n" / "Name：\n") and an unclosed opening "「", collapses line breaks and spaces
+// (including U+3000 and U+00A0) into single ASCII spaces, and trims the ends. When `speaker_name` is non-null, writes
+// any stripped speaker header name (empty when none).
+std::string clean_dialogue_page(std::string_view raw, std::string* speaker_name = nullptr, bool strip_colon_header = true);
+
 // Speaker tag table: id 0..49 -> "SERGE" ... ; nullptr for the unused ids 44..48.
 const char* speaker_tag(int id);
 // "SERGE" -> 0; -1 if unknown.
@@ -319,6 +325,8 @@ class LangTables {
   const std::string* battle_message(u32 id, Lang lang);
   // sysmes 0x10000 + id, up to 15 UTF-16 units.
   std::u32string default_name(int speaker, Lang lang);
+  // First speaker id 0..49 whose default name in `lang` matches `name` (case-insensitive ASCII); -1 if none.
+  int speaker_id_for_name(std::string_view name, Lang lang);
   // sysmes 0x000000 + id.
   std::u32string item_name(int item_id, Lang lang);
 
@@ -362,6 +370,19 @@ class LangTables {
   std::shared_ptr<Ps1Text> disc_;
   bool disc_tried_ = false;
 };
+
+// One cleaned page of a room dialogue message for debug logging (text + resolved speaker id, -1 when absent).
+struct DialoguePage {
+  std::string text;
+  int speaker = -1;
+};
+
+// Splits a room message (`raw` before flatten, `flat` after flatten) into cleaned pages with per-page speaker ids.
+// `show_speaker` is the script caller's speaker id (<= 0 = unknown); `last_speaker` is the lookup speaker;
+// `button_name` expands Button tokens 0..3 when set.
+std::vector<DialoguePage> extract_dialogue_pages(const Message& raw, const Message& flat, LangTables& tables, Lang lang,
+                                                 int show_speaker, int last_speaker, const SpeakerSource* speakers = nullptr,
+                                                 const std::function<std::string(int)>& button_name = {});
 
 // Decodes a lang.dat text member: UTF-16LE BOM, UTF-8 BOM or plain UTF-8 -> UTF-8 without BOM.
 std::string decode_text_member(ByteSpan raw);
