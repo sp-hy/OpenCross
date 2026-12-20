@@ -247,8 +247,13 @@ class Vm {
 
   // Debug hook: called before every op with its word index and the op's words.
   std::function<void(int pc, const s16* words, int len)> trace;
-  // Trace sink for every VM (a controlled run's `btrace`): the VM, its table, the op's word index and words. Null = off.
-  static inline std::function<void(const Vm& vm, const Table* table, int pc, const s16* words, int len)> sink;
+  // Trace sink for every VM on the thread that set it (a controlled run's `btrace`): the VM, its table, the op's word index and words.
+  // Null = off. VMs on other threads (an effect pack loading on a worker) and probes never call it.
+  static inline thread_local std::function<void(const Vm& vm, const Table* table, int pc, const s16* words, int len)> sink;
+  // A probe: a throwaway run that only asks what a script does (an effect pack's checks of what its scripts reach), not an actor's script.
+  // It is not traced and it leaves the state every VM shares alone: it runs on a copy of its own, from fresh values (global words 0, no
+  // previous action, no timeline name).
+  bool probe = false;
 
   int loop_flag() const { return loop_; }
   int var(int index) const { return vars_[static_cast<size_t>(index & 0x7F)]; }
@@ -292,6 +297,12 @@ class Vm {
   static int prev_action_;
   // Last camera timeline name started by op 0x68.
   static u32 seq_last_;
+  // A probe's own copy of the three.
+  Shared probe_shared_;
+  std::array<s16, 128>& globals() { return probe ? probe_shared_.globals : globals_; }
+  const std::array<s16, 128>& globals() const { return probe ? probe_shared_.globals : globals_; }
+  int& prev_action() { return probe ? probe_shared_.prev_action : prev_action_; }
+  u32& seq_last() { return probe ? probe_shared_.seq_last : seq_last_; }
   int variant_ = 0;
 };
 

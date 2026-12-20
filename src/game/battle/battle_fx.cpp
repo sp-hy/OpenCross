@@ -39,6 +39,7 @@ bool stock_host(std::string_view overlay) { return overlay == "stdtech0" || over
 bool script_emits(const bseq::Table& table, int entry, int variant, bseq::Event::Kind kind) {
   for (const int hit : {0, 2}) {
     bseq::Vm vm;
+    vm.probe = true;
     if (!vm.start(&table, entry, variant)) return false;
     bseq::Ctx ctx;
     ctx.clip_frames = [](int) { return 8; };
@@ -58,6 +59,7 @@ bool script_emits(const bseq::Table& table, int entry, int variant, bseq::Event:
 bool script_ends_without(const bseq::Table& table, int entry, int variant, bseq::Event::Kind kind) {
   for (const int hit : {0, 2}) {
     bseq::Vm vm;
+    vm.probe = true;
     if (!vm.start(&table, entry, variant)) return false;
     bseq::Ctx ctx;
     ctx.clip_frames = [](int) { return 8; };

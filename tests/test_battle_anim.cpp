@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdio>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "game/anim_arc.h"
@@ -93,6 +94,54 @@ void test_vm_basic() {
   // reaction script: SetAnim 5, CallDamage
   result = run(table, 0, 7, ctx);
   CHECK(result.ev.size() == 3 && result.ev[1].second.kind == bseq::Event::Damage && result.ev[1].first == 0);
+}
+
+// The trace sink sees the ops of VMs on the thread that set it, not a probe's, nor a VM's on another thread.
+void test_vm_trace_sink() {
+  bseq::Table table;
+  CHECK(table.parse(make_block({0x15, 128, 4, 0x09, 16, 0x5A, 0x09, 8, 0x00}, {0x15, 5, 4, 0x41, 0x00})));
+  int ops = 0;
+  bseq::Vm::sink = [&ops](const bseq::Vm&, const bseq::Table*, int, const s16*, int) { ++ops; };
+  auto play = [&table](bool probe) {
+    bseq::Vm vm;
+    vm.probe = probe;
+    if (!vm.start(&table, 0, 0)) return;
+    bseq::Ctx ctx;
+    std::vector<bseq::Event> out;
+    for (int k = 0; k < 100 && vm.running(); ++k) vm.tick(ctx, out);
+  };
+  play(false);
+  const int traced = ops;
+  CHECK(traced >= 5);
+  play(true);
+  CHECK(ops == traced);
+  std::thread other([&play] { play(false); });
+  other.join();
+  CHECK(ops == traced);
+  bseq::Vm::sink = nullptr;
+}
+
+// A probe's writes to the global words stay its own; another VM's are seen by every VM.
+void test_vm_probe_shared() {
+  // GetAction into global word 0 and local 1; end
+  bseq::Table table;
+  CHECK(table.parse(make_block({0x43, 0x80, 0x01, 0x00}, {0x00})));
+  const bseq::Vm::Shared before = bseq::Vm::shared();
+  bseq::Vm::set_global(0, 0);
+  auto play = [&table](bool probe) {
+    bseq::Vm vm;
+    vm.probe = probe;
+    if (!vm.start(&table, 0, 0)) return;
+    bseq::Ctx ctx;
+    ctx.action_a = 5;
+    std::vector<bseq::Event> out;
+    vm.tick(ctx, out);
+  };
+  play(true);
+  CHECK(bseq::Vm::global(0) == 0);
+  play(false);
+  CHECK(bseq::Vm::global(0) == 5);
+  bseq::Vm::restore(before);
 }
 
 // GetOption / GetBeta / GetNumberTarget write the running unit's control-block words into their output variables.
@@ -970,6 +1019,8 @@ int main() {
   test_initial_weapon_hide();
   test_retail_arc();
   test_vm_basic();
+  test_vm_trace_sink();
+  test_vm_probe_shared();
   test_camera_axes();
   test_vm_weapon_show();
   test_vm_round35_ops();
