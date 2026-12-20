@@ -48,6 +48,7 @@
 #include "game/battle/battle_fx.h"
 #include "game/battle/battle_fx_textures.h"
 #include "game/battle/cast_header.h"
+#include "game/battle/hud_rules.h"
 #include "game/battle/hud_sheets.h"
 #include "game/battle/float_text.h"
 #include "game/disc_index.h"
@@ -311,6 +312,8 @@ class BattleView {
   void set_select_held(bool held) { select_held_ = held; }
   // [Enhancements] AutoHideCastHud: the same hiding during every cast, without Select, but the cast header stays a moment so the spell is named.
   void set_autohide_cast(bool on) { autohide_cast_ = on; }
+  // [Game] PartyHpBars: an HP bar on each party panel; [Game] BarChangeFlash: the HP and stamina bars show each change in red / green first.
+  void set_bar_options(bool party_hp_bars, bool change_flash) { party_hp_bars_ = party_hp_bars, bar_flash_ = change_flash; }
   // The [Cheats] EnemyHpBars and EnemyColours "defeated" modes: whether the enemy kind with this monster.bin record has been defeated before
   // (the collection); the default answers no, so those modes show nothing until the host sets one.
   void set_enemy_defeated_query(std::function<bool(int monster_id)> query) { enemy_defeated_ = std::move(query); }
@@ -392,6 +395,9 @@ class BattleView {
   std::string route_menu() const;
   // "<shown> <cursor> <waiting> <stamina>": the HIT% box (1 = drawn), its cursor row, the picks waiting for the running hit and the menu PC's stamina.
   std::string route_hit_box() const;
+  // "<shown> <picks> <done>": the HIT% pick meter (1 = drawn), the strength of each recorded pick from the bottom ("-" = none) and how
+  // many of them have ended.
+  std::string route_hit_meter() const;
   // Route vocabulary (`assert battle facing`): the yaw each party slot's model shows (12 bit, 4096 = 360 deg), "-" = no unit.
   std::string route_facing() const;
   // The host shows the btlexit results screen (BattleResults) after a victory: the view finishes right after the victory pose /
@@ -1270,6 +1276,21 @@ class BattleView {
   bool enemy_hp_bar_on(int unit, bool over_enemy) const;
   // The bar of an enemy: a black frame, a dark track and the fill, `width` PS1 px wide at PS1 (x, y) 4 rows high.
   void add_enemy_hp_bar(int unit, float x, float y, float width);
+  // A bar's fill from canvas (left, top) on a track `track` PS1 px wide and 2 rows high: `fill` px in `colour`; with [Game] BarChangeFlash
+  // the moving edge is `edge_offset` px from the fill and the part between them is drawn in red (a loss) or green (a gain).
+  void add_bar_fill(float left, float top, float track, float fill, float edge_offset, u32 colour);
+  // [Game] PartyHpBars: the HP bar of party unit `unit` on its panel at PS1 (px, py).
+  void add_party_hp_bar(int unit, float px, float py);
+  // [Game] PartyHpBars: the frame ops from `from` on of the panel at PS1 row py grown up by `lift` rows (three bands, the middle stretched).
+  void stretch_panel_frame(size_t from, float py, float lift);
+  // The stamina bar of party unit `unit` on its panel at PS1 (px, py).
+  void add_stamina_bar(int unit, float px, float py);
+  // How far the moving edge of unit `unit`'s HP flash is from its shown HP, in px of a `track` px bar (0 without BarChangeFlash).
+  float hp_flash_offset(int unit, float track) const;
+  // [Game] BarChangeFlash: the flashes follow the shown HP and stamina, once a tick before the HUD is built.
+  void follow_bar_flashes();
+  // The unit's flashes start again from its next value without a change (a battle start, a party swap).
+  void reset_bar_flashes(int unit);
   // The thin bars over the living, shown enemies (and their numbers).
   void build_enemy_hp_bars();
   void rebuild_ring();
@@ -1562,11 +1583,41 @@ class BattleView {
   bool turn_open_ = false;
   void begin_menu_entry(int pc);
   void tick_menu_entry();
+  // An enemy action runs or is next in line.
+  bool enemy_turn_pending() const;
   // The PC's command turn has ended (its own action and return are over; enemy actions may follow).
   bool turn_over() const;
   bool menu_live() const { return ui_ == Ui::Top && entry_pc_ >= 0 && entry_pc_ == active_pc_ && entry_live_ >= 0; }
   // The growing command window outline while the entry runs.
   void build_entry_outline();
+  // The HIT% pick meter left of the command box (battle_view_meter.cpp): one bar per recorded strength pick, stacked from the bottom,
+  // red until its hit has ended, then grey, its left edge pulsing. The record outlives a visit the menu stays on (Cross, an enemy action
+  // in between) and is cleared by a menu re-entry or once it holds more than kMeterSteps stamina steps when a pick is added.
+  static constexpr int kMeterSteps = 7;
+  std::vector<int> meter_picks_;
+  int meter_done_ = 0;
+  int meter_pulse_ = 0;
+  bool meter_pulse_up_ = true;
+  // A hit that left the stamina below 10 closed the HIT% box: the meter stays through the return hop until the menu passes on.
+  bool meter_tail_ = false;
+  // The saved target: the PC whose visit an action of another unit interrupted (saved_pc_, -1 none) and the unit it attacked. While
+  // saved_ok_ (the target was still on the field at the interruption) the PC's next top menu runs Attack on that target by itself;
+  // once a leave key of the HIT% menu has cleared it, that PC's top menu clears the meter's record instead.
+  int saved_pc_ = -1, saved_target_ = -1;
+  bool saved_ok_ = false;
+  void save_interrupted_target();
+  bool resume_saved_attack();
+  void saved_target_action_start();
+  void saved_target_kill_end(int unit);
+  bool hit_meter_shown() const;
+  void hit_meter_pick(int strength);
+  void hit_meter_clear();
+  // A menu re-entry: the record and the saved target go.
+  void hit_meter_reenter();
+  void hit_meter_action_end(int actor);
+  void hit_meter_drop_waiting();
+  void tick_hit_meter();
+  void build_hit_meter();
   // Every unit but the cursor unit while the DYNAMIC target camera is on.
   bool dynamic_translucent(int unit) const;
   Ui menu_face_ui_ = Ui::Intro;
@@ -2003,6 +2054,14 @@ class BattleView {
   bool hud_script_off_ = false;
   bool select_held_ = false;
   bool autohide_cast_ = false;
+  bool party_hp_bars_ = false, bar_flash_ = false;
+  // [Game] PartyHpBars: the rows a party panel grows up by to make room for its HP bar.
+  static constexpr float kHpBarLift = 6.0f;
+  // The panel rows (from the panel's y) that bound the band stretched to grow it: below its slanted corner, above the HP bar's row.
+  static constexpr float kPanelSplitTop = 10.0f, kPanelSplitBottom = 22.0f;
+  // [Game] BarChangeFlash: the change flash of each unit's HP bars (on the shown HP) and of each party panel's stamina bar (on its fill).
+  std::array<bhud::BarFlash, battle::kUnits> hp_flash_{};
+  std::array<bhud::BarFlash, battle::kPcSlots> stamina_flash_{};
   std::function<bool(int)> enemy_defeated_ = [](int) { return false; };
   // The event window's message for the dialogue log, sent when the window has closed (set_story_log).
   std::function<void(save::DialogueEntry)> story_log_;

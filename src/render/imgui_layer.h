@@ -1,8 +1,8 @@
 #pragma once
 // Dear ImGui over SDL3 + SDL_GPU. Draws inside the frame's rendering scope, after the scene.
 //
-// The Esc settings overlay is one tabbed window: General and Graphics are built in; other tabs (Mods, Debug) are registered by the
-// modules that own them with add_tab() and drawn in `order` (General 0, Graphics 10, Mods 30, Debug 90).
+// The Esc settings overlay is one tabbed window: General, QoL and Graphics are built in; other tabs (Mods, Debug) are registered by the
+// modules that own them with add_tab() and drawn in `order` (General 0, QoL 5, Graphics 10, Mods 30, Debug 90).
 #include <filesystem>
 #include <functional>
 #include <optional>
@@ -113,9 +113,10 @@ class ImGuiLayer {
   // A text field has the keyboard (the hotkeys that are printable keys stand aside).
   static bool text_input();
   ImFont* mono_font() const;
-  // Extra rows of the General tab's Quality of life table (row() then the control), drawn after the built-in ones; they call
-  // mark_changed() when they edit the config.
-  std::function<void()> quality_rows;
+  // Extra rows of the QoL tab (row() then the control), drawn after the built-in checkboxes of the Menus and shops section and of the
+  // Interface section; they call mark_changed() when they edit the config.
+  std::function<void()> qol_menu_rows;
+  std::function<void()> qol_interface_rows;
 
   // Shared widgets for tab bodies (consistent look across tabs).
   // section: a header line with a rule. begin_panes: side-by-side panes (next_pane() before each pane; one column when narrow),
@@ -138,6 +139,7 @@ class ImGuiLayer {
   void build_mono_font();
   OptionsChange general_tab(platform::Config& cfg);
   OptionsChange graphics_tab(platform::Config& cfg);
+  OptionsChange qol_tab(platform::Config& cfg);
 
   bool initialised_ = false;
   // The GPU driver in use, and the [Video] Driver value when the Graphics tab was first drawn (a different one now needs a restart).

@@ -33,6 +33,7 @@ int main() {
   CHECK(!cheats.no_encounters && !cheats.battle_boost && !cheats.auto_battle && !cheats.god_mode && !cheats.no_clip && !cheats.max_stamina && !cheats.free_elements &&
         !cheats.always_hit && !cheats.max_money && !cheats.shop_all_elements && !cheats.shop_all_weapons && !cheats.run_speed && !cheats.always_loot && !cheats.instant_growth && !cheats.no_craft_cost && !cheats.shared_growth);
   CHECK(!cheats.summon_any_time && !cheats.more_summons && !config.retry_battle && !config.hide_feature_icons);
+  CHECK(!config.party_hp_bars && !config.bar_change_flash);
   CHECK(cheats.enemy_colours == platform::EnemyColours::Off && !config.element_symbols);
   CHECK(!game::battle_cheats().summon_any_ring && !game::battle_cheats().summon_repeat);
   CHECK(cheats.enemy_hp_mode == platform::EnemyHpMode::Off && !cheats.enemy_hp_numbers && cheats.enemy_hp_place == platform::EnemyHpPlace::Window);
@@ -40,6 +41,7 @@ int main() {
   config.cheats.enemy_hp_numbers = true;
   config.cheats.enemy_hp_place = platform::EnemyHpPlace::Both;
   config.cheats.more_summons = config.retry_battle = config.hide_feature_icons = config.element_symbols = true;
+  config.party_hp_bars = config.bar_change_flash = true;
   config.cheats.enemy_colours = platform::EnemyColours::Defeated;
   config.cheats.no_encounters = config.cheats.no_clip = config.cheats.always_loot = config.cheats.no_craft_cost = config.cheats.shop_all_weapons = config.cheats.shared_growth = true;
   const std::filesystem::path path = std::filesystem::temp_directory_path() / "oc_test_cheats.ini";
@@ -50,6 +52,7 @@ int main() {
   CHECK(reloaded.cheats.no_clip && reloaded.cheats.always_loot && reloaded.cheats.no_craft_cost && reloaded.cheats.shop_all_weapons && reloaded.cheats.shared_growth);
   CHECK(!reloaded.cheats.god_mode && !reloaded.cheats.max_money && !reloaded.cheats.instant_growth);
   CHECK(reloaded.cheats.more_summons && reloaded.retry_battle && !reloaded.cheats.summon_any_time && reloaded.hide_feature_icons);
+  CHECK(reloaded.party_hp_bars && reloaded.bar_change_flash);
   CHECK(reloaded.element_symbols && reloaded.cheats.enemy_colours == platform::EnemyColours::Defeated);
   CHECK(reloaded.cheats.enemy_hp_mode == platform::EnemyHpMode::Defeated && reloaded.cheats.enemy_hp_numbers && reloaded.cheats.enemy_hp_place == platform::EnemyHpPlace::Both);
   // The summon toggles reach the battle rules through the bound set.

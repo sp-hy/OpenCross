@@ -80,6 +80,8 @@ class SpriteBatch {
   void draw_quad_depth(TexRef texture, const float (&xy)[8], const float (&uv)[8], float depth, u32 color = 0xFFFFFFFFu);
   // The same free quad without the depth test (UI art drawn turned or mirrored).
   void draw_quad(TexRef texture, const float (&xy)[8], const float (&uv)[8], u32 color = 0xFFFFFFFFu);
+  // The free quad with a colour per corner, blended across each triangle (a gouraud-shaded polygon).
+  void draw_quad(TexRef texture, const float (&xy)[8], const float (&uv)[8], const u32 (&colors)[4]);
   // Switches the blend for the following quads (reset to Alpha by begin()).
   void set_blend(BlendMode mode);
   BlendMode blend() const { return mode_; }

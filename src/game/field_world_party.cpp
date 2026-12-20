@@ -805,6 +805,7 @@ void FieldWorld::capture_state() {
     vm_.set_var(0x16, static_cast<s32>(std::lround(pose.y)));
     vm_.set_var(0x0A, to_script(ents_[static_cast<size_t>(player)].actor.facing()));
   }
+  publish_slot_entities(vm_);
   for (int id = 0; id < 0x400; id += 2) {
     const u16 value = static_cast<u16>(vm_.var(static_cast<u16>(id)));
     sl.head[0x188 + static_cast<size_t>(id)] = static_cast<u8>(value & 0xFF);

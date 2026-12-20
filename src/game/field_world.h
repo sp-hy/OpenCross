@@ -307,7 +307,7 @@ class FieldWorld final : public script::FieldHost {
   void set_record_decoder(std::function<std::u32string(ByteSpan)> decode) { record_decoder_ = std::move(decode); }
   void install_name_hooks();
   // Writes the world into the state before a save: global script variables 0x000..0x3FF into the head block, the room id, the
-  // leader's position and the party ids.
+  // leader's position, the slot entities and scroll (0x300..0x332) and the party ids.
   void capture_state();
   // Continue: copies the saved variables back into the VM. Call before load_room() (room-local variables stay zero); the entry
   // variables the room load sets (ROOM_PARAM, MAP_ID) win over the saved ones.
@@ -1094,6 +1094,9 @@ class FieldWorld final : public script::FieldHost {
   std::string describe_ent(int i) const;
   int map_id_for(std::string_view stem);
   void sync_flag_table();
+  // The FE 4F slot entities' X / Z / facing into variables 0x300 + 6k, +2, +4 and the scroll into 0x330 / 0x332 (what FE 50 reads
+  // back on a world-map Continue).
+  void publish_slot_entities(script::FieldVM& vm);
   u32 flag_writes_seen_ = 0;
   // room stem -> script room id on the current disc, a mod room's internal id (lazy)
   std::map<std::string, int> stem_ids_;

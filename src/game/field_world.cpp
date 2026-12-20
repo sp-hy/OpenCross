@@ -736,8 +736,20 @@ void FieldWorld::end_of_tick(script::FieldVM& vm) {
   }
   for (int slot = 0; slot < 3; ++slot)
     vm.set_var(static_cast<u16>(0x0C + 2 * slot), slot < static_cast<int>(party_chars_.size()) ? party_chars_[static_cast<size_t>(slot)] : 0xFF);
-  // Also published every frame: the FE 4F slot entities' X / Z / facing (variables 0x300 + 6k, +2, +4) and the scroll (0x330 /
-  // 0x332). They are saved with the variable block; FE 50 reads them back on a world-map Continue.
+  publish_slot_entities(vm);
+  // Every frame: play time as hours / minutes / seconds in variables 0x2C / 0x2E / 0x30.
+  if (gs_) {
+    const u32 frames = gs_->slot.playtime_frames();
+    vm.set_var(0x2C, static_cast<s32>(frames / 216000u));
+    vm.set_var(0x2E, static_cast<s32>(frames % 216000u / 3600u));
+    vm.set_var(0x30, static_cast<s32>(frames % 3600u / 60u));
+  }
+  update_input_lock();
+}
+
+// Published every frame and again by capture_state(), so a save taken on the room load's own tick, before the room has run a
+// frame, holds this room's slot entities rather than the last world map's.
+void FieldWorld::publish_slot_entities(script::FieldVM& vm) {
   for (size_t k = 0; k < 8; ++k) {
     const int se = vm.slot_entity(k);
     if (se < 0 || se >= static_cast<int>(ents_.size())) continue;
@@ -749,14 +761,6 @@ void FieldWorld::end_of_tick(script::FieldVM& vm) {
   }
   vm.set_var(0x330, camera_.cam.x);
   vm.set_var(0x332, camera_.cam.y);
-  // Every frame: play time as hours / minutes / seconds in variables 0x2C / 0x2E / 0x30.
-  if (gs_) {
-    const u32 frames = gs_->slot.playtime_frames();
-    vm.set_var(0x2C, static_cast<s32>(frames / 216000u));
-    vm.set_var(0x2E, static_cast<s32>(frames % 216000u / 3600u));
-    vm.set_var(0x30, static_cast<s32>(frames % 3600u / 60u));
-  }
-  update_input_lock();
 }
 
 

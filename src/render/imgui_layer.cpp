@@ -486,64 +486,6 @@ OptionsChange ImGuiLayer::general_tab(platform::Config& cfg) {
   }
 
   };
-  auto sec_quality = [&] {
-  section("Quality of life");
-  // The checkboxes two to a line, as the Graphics tab's check grids, when two of the widest fit side by side; else one to a line.
-  {
-    struct Box {
-      const char* label;
-      const char* help;
-      bool* value;
-      bool enhancements;
-    };
-    const Box boxes[] = {
-        {"Camera-relative Movement", "In the field, up on the stick or the arrows walks away from the camera, whatever way the room is "
-         "drawn. Off: the game's own directions (each room's fixed axes).", &cfg.camera_relative, false},
-        {"Hide menus during casts", "Hides the battle HUD, menus, field effect ring and message windows while an element, tech or summon "
-         "plays, as holding the pad's Select does. The damage numbers still show, and the spell's name stays "
-         "for 2 seconds before it fades.", &cfg.autohide_cast_hud, true},
-        {"Hide cheat and speed icons", "Hides the icons at the bottom left that show which of Slow mode, Fast mode, No encounters, Battle boost "
-         "and Auto battle are on. They keep working, and their keys and buttons still switch them.", &cfg.hide_feature_icons, false},
-        {"Compare gear in shops", "At the blacksmith and the trading post, shows for the highlighted weapon, armour or accessory what it "
-         "would change for your party against what they wear now, and who else could wear it. Square pages "
-         "through every member.", &cfg.equip_compare, false},
-        {"Retry lost battles", "When the party is wiped in a battle whose loss would end the game, bosses included, a window offers Retry (the "
-         "same battle again from the state it began with), Retry after changes (Elements, Equip and Items first; the battle "
-         "starts again when the menu closes) or Give up (the normal game over). Battles the story lets you lose go on as the "
-         "story wants.", &cfg.retry_battle, false},
-        {"Element grid presets", "Adds a third pair of rows to the element grid editor, Save Preset and Load Preset: three slots per character "
-         "that keep the grid's layout, each shown as its colour mix and top element. Loading fills the grid from "
-         "the elements you own and lists the ones you lack. Presets are kept in the OpenCross save folder, for "
-         "every save.", &cfg.grid_presets, false},
-        {"Auto-advance messages", "A message shown in full that waits for the confirm button goes on by itself after a pause for reading: "
-         "longer messages wait longer, and a voice line that plays is heard to its end. Choices, number entries "
-         "and messages the game closes by itself are left alone; the confirm button still goes on at once.", &cfg.auto_advance, false},
-    };
-    float widest = 0;
-    for (const Box& box : boxes) widest = std::max(widest, ImGui::CalcTextSize(box.label).x);
-    const ImGuiStyle& style = ImGui::GetStyle();
-    const float cell = ImGui::GetFrameHeight() + style.ItemInnerSpacing.x + widest + 2.0f * style.CellPadding.x;
-    const int columns = ImGui::GetContentRegionAvail().x >= 2.0f * cell ? 2 : 1;
-    if (ImGui::BeginTable("quality_boxes", columns, ImGuiTableFlags_SizingStretchSame | ImGuiTableFlags_NoSavedSettings)) {
-      for (const Box& box : boxes) {
-        ImGui::TableNextColumn();
-        if (ImGui::Checkbox(box.label, box.value)) (box.enhancements ? change.enhancements : change.other) = true;
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) tooltip(box.help);
-      }
-      ImGui::EndTable();
-    }
-  }
-  if (begin_rows("quality")) {
-    if (cfg.auto_advance) {
-      row("Auto-advance delay", "The reading pause in percent of the standard one (1 second, plus 1/25 second per letter; 1/12 second per "
-                                "character in Japanese).");
-      ImGui::SetNextItemWidth(-FLT_MIN);
-      if (ImGui::SliderInt("##autoadvancedelay", &cfg.auto_advance_delay, 25, 300, "%d%%")) change.other = true;
-    }
-    if (quality_rows) quality_rows();
-    end_rows();
-  }
-  };
   auto sec_audio = [&] {
   section("Audio");
   if (begin_rows("audio")) {
@@ -604,7 +546,7 @@ OptionsChange ImGuiLayer::general_tab(platform::Config& cfg) {
                              {"F7", "Widescreen"},                {"F8", "Debug tab"},
                              {"F9", "Battle camera overlay"},
                              {"Page Up / Down", "Scroll a long description (Detail panel tweaks) or the blacksmith's party strip (pad: right stick)"},
-                             {"~", "Guide overlay, when enabled under Quality of life (pad: LB + RB)"}};
+                             {"~", "Guide overlay, when enabled on the QoL tab (pad: LB + RB)"}};
     for (const auto& shortcut : keys) {
       row(shortcut[0], "Keyboard shortcut (and pad button).");
       ImGui::AlignTextToFramePadding();
@@ -613,7 +555,117 @@ OptionsChange ImGuiLayer::general_tab(platform::Config& cfg) {
     end_rows();
   }
   };
-  two_columns([&] { sec_game(); sec_quality(); sec_audio(); }, [&] { sec_controls(); });
+  two_columns([&] { sec_game(); sec_audio(); }, [&] { sec_controls(); });
+  return change;
+}
+
+OptionsChange ImGuiLayer::qol_tab(platform::Config& cfg) {
+  OptionsChange change;
+  struct Box {
+    const char* label;
+    const char* help;
+    bool* value;
+    bool enhancements;
+  };
+  // A section's checkboxes two to a line, as the Graphics tab's check grids, when two of the widest fit side by side; else one to a line.
+  auto check_grid = [&](const char* id, std::initializer_list<Box> boxes) {
+    float widest = 0;
+    for (const Box& box : boxes) widest = std::max(widest, ImGui::CalcTextSize(box.label).x);
+    const ImGuiStyle& style = ImGui::GetStyle();
+    const float cell = ImGui::GetFrameHeight() + style.ItemInnerSpacing.x + widest + 2.0f * style.CellPadding.x;
+    const int columns = ImGui::GetContentRegionAvail().x >= 2.0f * cell ? 2 : 1;
+    if (!ImGui::BeginTable(id, columns, ImGuiTableFlags_SizingStretchSame | ImGuiTableFlags_NoSavedSettings)) return;
+    for (const Box& box : boxes) {
+      ImGui::TableNextColumn();
+      if (ImGui::Checkbox(box.label, box.value)) (box.enhancements ? change.enhancements : change.other) = true;
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) tooltip(box.help);
+    }
+    ImGui::EndTable();
+  };
+  auto sec_battle = [&] {
+    section("Battle");
+    check_grid("battle_boxes",
+               {{"Retry lost battles", "When the party is wiped in a battle whose loss would end the game, bosses included, a window offers Retry (the "
+                 "same battle again from the state it began with), Retry after changes (Elements, Equip and Items first; the battle "
+                 "starts again when the menu closes) or Give up (the normal game over). Battles the story lets you lose go on as the "
+                 "story wants.", &cfg.retry_battle, false},
+                {"Hide menus during casts", "Hides the battle HUD, menus, field effect ring and message windows while an element, tech or summon "
+                 "plays, as holding the pad's Select does. The damage numbers still show, and the spell's name stays "
+                 "for 2 seconds before it fades.", &cfg.autohide_cast_hud, true},
+                {"Party HP bars", "Adds an HP bar to each party panel in battle, above the HP numbers.", &cfg.party_hp_bars, false},
+                {"HP and stamina change flash", "When HP or stamina changes, the lost part of a bar flashes red before shrinking away and a "
+                 "gained part shows green before the bar fills; for the party HP and stamina bars and the enemy HP bars.",
+                 &cfg.bar_change_flash, false}});
+    if (begin_rows("battle")) {
+      row("Enemy HP bars", "Shows enemy HP bars in battle. Off: none. Defeated: only for kinds of enemy you have already defeated (the Records collection). Always: every enemy.");
+      ImGui::SetNextItemWidth(-FLT_MIN);
+      int mode = static_cast<int>(cfg.cheats.enemy_hp_mode);
+      if (ImGui::Combo("##hpmode", &mode, "Off\0Defeated\0Always\0")) {
+        cfg.cheats.enemy_hp_mode = static_cast<platform::EnemyHpMode>(mode);
+        change.other = true;
+      }
+      row("Enemy HP bar place", "Target window: beside the enemy's name while you choose a target. Over enemies: a thin bar above each enemy for the whole battle. Both: the two together.");
+      ImGui::SetNextItemWidth(-FLT_MIN);
+      int place = static_cast<int>(cfg.cheats.enemy_hp_place);
+      if (ImGui::Combo("##hpplace", &place, "Target window\0Over enemies\0Both\0")) {
+        cfg.cheats.enemy_hp_place = static_cast<platform::EnemyHpPlace>(place);
+        change.other = true;
+      }
+      row("Enemy HP numbers", "The bars come with the enemy's HP and maximum HP as numbers, in the target window even before an Infoscope has shown them.");
+      if (ImGui::Checkbox("##hpnum", &cfg.cheats.enemy_hp_numbers)) change.other = true;
+      row("Enemy colours", "Shows each enemy's innate colour as an icon beside its name in the target window: never, only for enemies you have already "
+                           "defeated (from the collection), or always. It does not need Element colour symbols.");
+      ImGui::SetNextItemWidth(-FLT_MIN);
+      int colours = static_cast<int>(cfg.cheats.enemy_colours);
+      if (ImGui::Combo("##enemycolours", &colours, "Off\0Defeated\0Always\0")) {
+        cfg.cheats.enemy_colours = static_cast<platform::EnemyColours>(colours);
+        change.other = true;
+      }
+      end_rows();
+    }
+  };
+  auto sec_field = [&] {
+    section("Field and messages");
+    check_grid("field_boxes",
+               {{"Camera-relative Movement", "In the field, up on the stick or the arrows walks away from the camera, whatever way the room is "
+                 "drawn. Off: the game's own directions (each room's fixed axes).", &cfg.camera_relative, false},
+                {"Auto-advance messages", "A message shown in full that waits for the confirm button goes on by itself after a pause for reading: "
+                 "longer messages wait longer, and a voice line that plays is heard to its end. Choices, number entries "
+                 "and messages the game closes by itself are left alone; the confirm button still goes on at once.", &cfg.auto_advance, false}});
+    if (cfg.auto_advance && begin_rows("field")) {
+      row("Auto-advance delay", "The reading pause in percent of the standard one (1 second, plus 1/25 second per letter; 1/12 second per "
+                                "character in Japanese).");
+      ImGui::SetNextItemWidth(-FLT_MIN);
+      if (ImGui::SliderInt("##autoadvancedelay", &cfg.auto_advance_delay, 25, 300, "%d%%")) change.other = true;
+      end_rows();
+    }
+  };
+  auto sec_menus = [&] {
+    section("Menus and shops");
+    check_grid("menu_boxes",
+               {{"Element grid presets", "Adds a third pair of rows to the element grid editor, Save Preset and Load Preset: three slots per character "
+                 "that keep the grid's layout, each shown as its colour mix and top element. Loading fills the grid from "
+                 "the elements you own and lists the ones you lack. Presets are kept in the OpenCross save folder, for "
+                 "every save.", &cfg.grid_presets, false},
+                {"Compare gear in shops", "At the blacksmith and the trading post, shows for the highlighted weapon, armour or accessory what it "
+                 "would change for your party against what they wear now, and who else could wear it. Square pages "
+                 "through every member.", &cfg.equip_compare, false}});
+    if (qol_menu_rows && begin_rows("menus")) {
+      qol_menu_rows();
+      end_rows();
+    }
+  };
+  auto sec_interface = [&] {
+    section("Interface");
+    check_grid("interface_boxes",
+               {{"Hide cheat and speed icons", "Hides the icons at the bottom left that show which of Slow mode, Fast mode, No encounters, Battle boost "
+                 "and Auto battle are on. They keep working, and their keys and buttons still switch them.", &cfg.hide_feature_icons, false}});
+    if (qol_interface_rows && begin_rows("interface")) {
+      qol_interface_rows();
+      end_rows();
+    }
+  };
+  two_columns([&] { sec_battle(); sec_field(); }, [&] { sec_menus(); sec_interface(); });
   return change;
 }
 
@@ -1123,11 +1175,11 @@ OptionsChange ImGuiLayer::options_window(platform::Config& cfg, const std::files
     struct Entry {
       const char* name;
       int order;
-      // builtin: 1 General, 2 Graphics, 0 registered (index in tabs_).
+      // builtin: 1 General, 2 Graphics, 3 QoL, 0 registered (index in tabs_).
       int builtin;
       size_t index;
     };
-    std::vector<Entry> list = {{"General", 0, 1, 0}, {"Graphics", 10, 2, 0}};
+    std::vector<Entry> list = {{"General", 0, 1, 0}, {"QoL", 5, 3, 0}, {"Graphics", 10, 2, 0}};
     for (size_t i = 0; i < tabs_.size(); ++i) list.push_back({tabs_[i].name.c_str(), tabs_[i].order, 0, i});
     std::stable_sort(list.begin(), list.end(), [](const Entry& lhs, const Entry& rhs) { return lhs.order < rhs.order; });
 
@@ -1170,6 +1222,7 @@ OptionsChange ImGuiLayer::options_window(platform::Config& cfg, const std::files
           ImGui::PushID(entry.name);
           if (entry.builtin == 1) change = general_tab(cfg);
           else if (entry.builtin == 2) change = graphics_tab(cfg);
+          else if (entry.builtin == 3) change = qol_tab(cfg);
           else if (tabs_[entry.index].draw) tabs_[entry.index].draw();
           ImGui::PopID();
         }

@@ -124,9 +124,9 @@ struct MultiplayerSettings {
   std::string url() const { return server == MultiplayerServer::Other ? server_url : std::string(kMasterUrl); }
 };
 
-// [Cheats] (Esc overlay "Cheats" tab): every toggle off by default, never locks saving. platform::cheats() is the
-// live set (bound to Config::cheats by main) so the rule code in the lower layers can read it. The three RDE toggles are session-only
-// (Config::clear_session_toggles).
+// [Cheats] (Esc overlay "Cheats" tab; the enemy HP bar and enemy colour settings are on the "QoL" tab): every toggle off by default,
+// never locks saving. platform::cheats() is the live set (bound to Config::cheats by main) so the rule code in the lower layers can read
+// it. The three RDE toggles are session-only (Config::clear_session_toggles).
 //   no_encounters      RDE "encounters off" (F3 / L3): ordinary field battles are won without being fought
 //   battle_boost       RDE battle boost (F4 / R3): damage to the party cancelled, negative status cleared, element gauge full
 //   auto_battle        RDE auto-battle (F5 / L3 + R3): the party plays itself
@@ -332,6 +332,10 @@ struct Config {
   bool auto_advance = false;
   // [Game] RetryBattle: a wipe that would end the game offers Retry / Retry after changes / Give up.
   bool retry_battle = false;
+  // [Game] PartyHpBars: each party panel of the battle HUD gets an HP bar (QoL tab, Battle).
+  bool party_hp_bars = false;
+  // [Game] BarChangeFlash: the battle HP and stamina bars show a loss in red and a gain in green before they settle (QoL tab, Battle).
+  bool bar_change_flash = false;
   int auto_advance_delay = 100;
   // [Game] GridPresets: the element grid editor's third label pair, Save Preset / Load Preset (three slots per character).
   bool grid_presets = false;

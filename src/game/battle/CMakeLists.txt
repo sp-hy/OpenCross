@@ -59,6 +59,7 @@ add_library(oc_battle_view STATIC
   spell_preview.h
   spell_preview.cpp
   battle_view_ui.cpp
+  battle_view_meter.cpp
   battle_view_versus.cpp
   texture_dump.h
   texture_dump.cpp

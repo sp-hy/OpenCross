@@ -271,6 +271,7 @@ void BattleView::update(float dt, const platform::Input& in) {
       const bool reenter = !kept && (last_kind_ == battle::Command::Kind::Attack || last_kind_ == battle::Command::Kind::Element ||
                                      last_kind_ == battle::Command::Kind::Defend);
       if (const int restart = pc >= 0 ? pc : last_actor_; reenter && battle::is_pc_slot(restart)) start_idle(restart, true);
+      if (reenter) hit_meter_reenter();
       begin_menu_entry(pc);
       if (pc >= 0 && !auto_) audio_.play_menu(0x16);
     }
@@ -287,6 +288,7 @@ void BattleView::update(float dt, const platform::Input& in) {
           ui_ = Ui::Chain;
         } else if (!more) {
           engaged_after_cast_ = false;
+          if (!bunit(engaged_target_).standing()) saved_pc_ = -1;
           begin_disengage();
         }
       } else if (ui_ == Ui::Wait && battle_->menu_locked()) {
@@ -310,6 +312,7 @@ void BattleView::update(float dt, const platform::Input& in) {
           // window opens again, also when the menu stays on the same PC.
           audio_.play_menu(0x16);
           start_idle(active_pc_, true);
+          hit_meter_reenter();
           begin_menu_entry(active_pc_);
         } else {
           // Cross in the HIT% menu: its sound plays once the PC is home.
@@ -405,7 +408,7 @@ void BattleView::begin_engage(int pc, int target) {
 }
 
 // The way home ends the camera's tasks first; a cancelled HIT% menu then starts the approach shot again for the hop, any other end of the turn
-// leaves the pose to the menu camera.
+// leaves the pose to the menu camera. A visit whose last hit spent the stamina keeps the meter up through the hop, unless the target fell.
 void BattleView::begin_disengage(bool approach_shot) {
   const int pc = active_pc_;
   const bool was_engaged = engaged_;
@@ -413,6 +416,8 @@ void BattleView::begin_disengage(bool approach_shot) {
   engage_arrive_ = false;
   hit_box_ = false;
   hit_queue_.clear();
+  hit_meter_drop_waiting();
+  meter_tail_ = meter_tail_ && engaged_target_ >= 0 && bunit(engaged_target_).standing();
   if (pc < 0 || !act_.ev.empty() || act_.phase != Act::Phase::None) return;
   if (was_engaged) {
     end_camera_tasks();
@@ -432,6 +437,7 @@ void BattleView::leave_hit_menu(int pass) {
   pass_pc_ = pass == 0 ? active_pc_ : switch_target(pass);
   pass_switch_ = pass != 0;
   turn_open_ = false;
+  saved_ok_ = false;
   if (engage_arrive_ && act_.phase == Act::Phase::Approach) {
     cut_script(active_pc_);
     vis_[static_cast<size_t>(active_pc_)].move.on = false;
@@ -455,6 +461,7 @@ bool BattleView::chain_pick(int strength) {
   execute(cmd);
   if (ui_ != Ui::Wait) return false;
   hit_box_ = bunit(active_pc_).stamina >= 10;
+  meter_tail_ = !hit_box_;
   chain_auto_cursor();
   return true;
 }
@@ -470,6 +477,7 @@ bool BattleView::start_waiting_hit() {
 
 void BattleView::execute(const battle::Command& cmd) {
   std::string why;
+  if (cmd.kind == battle::Command::Kind::Element) saved_pc_ = -1;
   if (std::getenv("OC_ROUTE_ELEM") && cmd.kind == battle::Command::Kind::Element) bunit_mut(cmd.target).hp = 1;
   if (!apply_command(cmd, &why)) {
     log_.push_back({import::utf8_to_u32("Cannot: " + why), 4.0f});
@@ -573,6 +581,7 @@ void BattleView::bind_swapped_unit(int unit) {
   visual.hp_shown = unit_rec.hp;
   visual.revive_hp = -1;
   visual.status_shown = unit_rec.lo;
+  reset_bar_flashes(unit);
   visual.ko_shown = visual.ko_hit = visual.ko_reacted = visual.ko_resolved = visual.death_owed = false;
   visual.zero_hp_actions = 0;
   std::erase_if(float_labels_, [&](const FloatLabel& label) { return label.unit == unit; });
@@ -685,6 +694,7 @@ void BattleView::switch_active_pc(int dir) {
     if (!ring) audio_.play_menu(0x16);
   }
   start_idle(slot, true);
+  hit_meter_reenter();
   begin_menu_entry(slot);
 }
 
@@ -698,10 +708,13 @@ void BattleView::begin_menu_entry(int pc) {
 // Once a tick: the window grows; then the menu state steps on and the top menu takes over, each on a tick when the menu is free (the
 // actions in between hold both). An enemy action, running or next in the queue, closes the window: the entry starts again from the outline
 // once it is over, with SFX 0x16 when the PC can act.
+bool BattleView::enemy_turn_pending() const {
+  return (act_.phase != Act::Phase::None && act_.actor >= battle::kPcSlots) || (!queue_.empty() && queue_.front().front().actor >= battle::kPcSlots);
+}
+
 void BattleView::tick_menu_entry() {
   if (entry_pc_ < 0) return;
-  const bool enemy_turn = (act_.phase != Act::Phase::None && act_.actor >= battle::kPcSlots) || (!queue_.empty() && queue_.front().front().actor >= battle::kPcSlots);
-  if (enemy_turn) {
+  if (enemy_turn_pending()) {
     entry_age_ = 0;
     entry_ready_ = false;
     entry_live_ = -1;

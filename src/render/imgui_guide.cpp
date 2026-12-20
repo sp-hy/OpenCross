@@ -643,7 +643,7 @@ void GuideOverlay::draw(ImGuiLayer& ui, const platform::Input& in, double dt) {
   bool keep = true;
   if (ImGui::Begin("Guide###guide_overlay", &keep, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoNav)) {
     if (wanted_url_.empty()) {
-      ImGui::TextWrapped("No guide picked yet: choose one under Settings (Esc) > General > Quality of life.");
+      ImGui::TextWrapped("No guide picked yet: choose one under Settings (Esc) > QoL > Interface.");
     } else if (guide_.url != wanted_url_) {
       if (fetch_.id) ImGui::Text("Loading the guide (page %d of %d)...", fetch_.next + 1, fetch_.count);
       else if (!fetch_error_.empty()) {

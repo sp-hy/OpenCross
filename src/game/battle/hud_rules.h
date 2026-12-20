@@ -1,6 +1,6 @@
 #pragma once
 // Pure rules of the battle HUD that BattleView applies: where a left / right press moves the target cursor, how the stamina bar of a
-// party panel is filled, and the enemy HP bars.
+// party panel is filled, the enemy and party HP bars and the bars' change flash.
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -66,8 +66,44 @@ inline int enemy_hp_fill(int hp, int max_hp, int width) {
   return std::clamp(static_cast<int>((static_cast<long long>(hp) * width + max_hp - 1) / max_hp), 1, width);
 }
 
-// The fill colour class of an enemy HP bar, as the party HP digits: 0 white, 1 orange at a quarter of the maximum or less, 2 red-orange at an
-// eighth or less.
-inline int enemy_hp_tone(int hp, int max_hp) { return hp * 8 <= max_hp ? 2 : hp * 4 <= max_hp ? 1 : 0; }
+// The fill colour class of an HP bar (enemy and party): 0 green above half the maximum, 1 yellow above a quarter, 2 orange above an eighth,
+// 3 red at an eighth or less (the last two thresholds are the party HP digits').
+inline int hp_bar_tone(int hp, int max_hp) { return hp * 8 <= max_hp ? 3 : hp * 4 <= max_hp ? 2 : hp * 2 <= max_hp ? 1 : 0; }
+
+// The change flash of a bar ([Game] BarChangeFlash), on the value the bar shows (HP, or a stamina fill width): a new value starts a change
+// from the edge drawn at that moment. The moving edge holds for kFlashHold seconds, then eases out to the new value over kFlashMove.
+inline constexpr float kFlashHold = 0.5f, kFlashMove = 0.25f;
+struct BarFlash {
+  float from = 0, to = 0, start = 0;
+  bool primed = false;
+  float edge(float now) const {
+    const float progress = std::clamp((now - start - kFlashHold) / kFlashMove, 0.0f, 1.0f);
+    return from + (to - from) * (1.0f - (1.0f - progress) * (1.0f - progress));
+  }
+  // The first value after a reset is taken as it is, without a change.
+  void follow(float value, float now) {
+    if (!primed) {
+      from = to = value, start = now, primed = true;
+      return;
+    }
+    if (value == to) return;
+    from = edge(now);
+    to = value;
+    start = now;
+  }
+};
+
+// One frame of a flashing bar, in pixels of its track: the fill in the bar's own colour, then [mark_from, mark_to) in the flash colour, red for
+// a loss (`gain` false: the part lost, from the new fill to the moving edge) or green for a gain (the part gained, from the moving edge to
+// the new fill). `fill` is the bar's settled fill; `edge_offset` is how far the moving edge is from it, in pixels (negative below it).
+struct FlashSpan {
+  float fill = 0, mark_from = 0, mark_to = 0;
+  bool gain = false;
+};
+inline FlashSpan flash_span(float fill, float edge_offset, float track) {
+  const float edge = std::clamp(fill + edge_offset, 0.0f, track);
+  if (edge >= fill) return {fill, fill, edge, false};
+  return {edge, edge, fill, true};
+}
 
 }  // namespace oc::game::bhud

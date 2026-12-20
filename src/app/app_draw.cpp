@@ -196,6 +196,7 @@ void App::apply_frame_options() {
     set_element_symbols(config.element_symbols);
     if (battle_ready) battle.set_spell_lights(config.lighting);
     if (battle_ready) battle.set_autohide_cast(config.autohide_cast_hud);
+    if (battle_ready) battle.set_bar_options(config.party_hp_bars, config.bar_change_flash);
     if (battle_ready) battle.set_keep_intro_layer(config.retain_battle_scenery);
     if (world_ok) world.set_cast_shadows(config.lighting);
     if (world_ok) world.set_menu_models(!config.legacy_field_models);

@@ -146,6 +146,11 @@ void BattleView::unload_scene() {
   hit_budget_ = 0;
   hit_box_ = false;
   hit_queue_.clear();
+  hit_meter_reenter();
+  saved_target_ = -1;
+  saved_ok_ = false;
+  meter_pulse_ = 0;
+  meter_pulse_up_ = true;
   menu_face_ui_ = Ui::Intro;
   menu_face_pc_ = tgt_face_unit_ = -2;
   last_actor_ = -1;
@@ -600,6 +605,7 @@ void BattleView::run_load_step(LoadJob& job) {
     visual.hp_disp = static_cast<float>(unit.hp);
     visual.hp_shown = unit.hp;
     visual.status_shown = unit.lo;
+    reset_bar_flashes(unit_id);
     if (!unit.present) return;
     bind_unit_model(unit_id);
     if (((unit.pc && unit.form < 0) || unit.body >= 0) && visual.weapon)

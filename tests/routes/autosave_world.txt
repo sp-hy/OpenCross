@@ -1,0 +1,35 @@
+# The auto-save that fires on the tick the world map loads (Arni's exit, alu_a01f entity 18 -> wld_a01 entrance 0) holds the map's
+# slot entities (variables 0x300..): Continue from it (wld_a01 INIT's FE 50) puts the leader back on the entrance next to Arni and the
+# boat (entity 4) where the map's INIT parked it, not both on the world origin.
+0 wait 5
+- request party_add 1
+- set var 0x00 8
+- load alu_a01f 0
+- wait idle 600
+- walk 870 46 24 1800
+- wait room wld_a01 600
+- wait idle 600
+- assert near player -1363 -1097 4
+- assert near 4 -693 -3603 4
+- request restart
+- wait flow title 300
+- wait movie start 600
+- tap confirm
+- wait movie end 300
+- wait 150
+- tap confirm                         # any button: the menu
+- wait 60
+- tap down                            # Continue
+- wait 10
+- tap confirm
+- wait flow slots 300
+- wait 20
+- tap confirm                         # OpenCross (the page holds the auto-save)
+- wait 20
+- tap confirm                         # its auto-save, the first entry
+- wait flow field 600
+- wait room wld_a01 300
+- wait idle 900
+- assert near player -1363 -1097 4
+- assert near 4 -693 -3603 4
+- quit

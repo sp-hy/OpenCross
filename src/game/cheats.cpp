@@ -209,17 +209,6 @@ bool draw_cheats_tab(platform::Config& cfg) {
       toggle("100% hit", "##c_hit", cheats.always_hit, "Every weapon attack of the party hits.");
       toggle("Steals never miss", "##c_loot", cheats.always_loot,
              "Every Pilfer (steal) of the party succeeds. Which item it takes is rolled as usual, so the Rare loot chance boost still sets how often it is the rare one.");
-      ImGuiLayer::row("Enemy colours",
-                      "Shows each enemy's innate colour as an icon beside its name in the target window: never, only for enemies you have already "
-                      "defeated (from the collection), or always. It does not need Element colour symbols.");
-      {
-        int mode = static_cast<int>(cheats.enemy_colours);
-        ImGui::SetNextItemWidth(-FLT_MIN);
-        if (ImGui::Combo("##c_enemycolours", &mode, "Off\0Defeated\0Always\0")) {
-          cheats.enemy_colours = static_cast<platform::EnemyColours>(mode);
-          changed = true;
-        }
-      }
       toggle("Max stat growth", "##c_growth", cheats.instant_growth, "Every won battle grants each member the full stat gain of the star, and raises any stat below what a typical character has from the star-ups so far up to it.");
       toggle("Growth for everyone", "##c_shared", cheats.shared_growth,
              "Every won battle also grows the stats of every recruited character outside the party, and of members who were knocked out, "
@@ -313,29 +302,6 @@ bool draw_cheats_tab(platform::Config& cfg) {
       ImGuiLayer::row("Slow speed", "How fast the game runs in Slow mode, in percent of normal speed (RDE: 50%).");
       ImGui::SetNextItemWidth(-FLT_MIN);
       if (ImGui::SliderInt("##slowspeed", &cfg.slow_rate, 10, 90, "%d%%")) changed = true;
-      ImGuiLayer::end_rows();
-    }
-    ImGuiLayer::section("Enemy HP");
-    if (ImGuiLayer::begin_rows("cheats_enemyhp")) {
-      ImGuiLayer::row("HP bars", "Shows enemy HP bars in battle. Off: none. Defeated: only for kinds of enemy you have already defeated (the Records collection). Always: every enemy.");
-      ImGui::SetNextItemWidth(-FLT_MIN);
-      {
-        int mode = static_cast<int>(cheats.enemy_hp_mode);
-        if (ImGui::Combo("##c_hpmode", &mode, "Off\0Defeated\0Always\0")) {
-          cheats.enemy_hp_mode = static_cast<platform::EnemyHpMode>(mode);
-          changed = true;
-        }
-      }
-      toggle("Show numbers", "##c_hpnum", cheats.enemy_hp_numbers, "The bars come with the enemy's HP and maximum HP as numbers, in the target window even before an Infoscope has shown them.");
-      ImGuiLayer::row("Where", "Target window: beside the enemy's name while you choose a target. Over enemies: a thin bar above each enemy for the whole battle. Both: the two together.");
-      ImGui::SetNextItemWidth(-FLT_MIN);
-      {
-        int place = static_cast<int>(cheats.enemy_hp_place);
-        if (ImGui::Combo("##c_hpplace", &place, "Target window\0Over enemies\0Both\0")) {
-          cheats.enemy_hp_place = static_cast<platform::EnemyHpPlace>(place);
-          changed = true;
-        }
-      }
       ImGuiLayer::end_rows();
     }
     ImGuiLayer::section("Field");

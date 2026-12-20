@@ -1,5 +1,5 @@
 #pragma once
-// The guide overlay: a GameFAQs guide read over the paused game, all ImGui. The settings rows (General tab, Quality of life) switch it
+// The guide overlay: a GameFAQs guide read over the paused game, all ImGui. The settings rows (QoL tab, Interface section) switch it
 // on and pick the guide from the site's list; the hidden browser (platform::WebPageReader) downloads the list and the guide, and both
 // are kept in a cache folder so a guide read once opens at once and offline. The hotkey shows the guide in a window over the dimmed
 // game: title, author and source link, a contents list (headings and pages), search, re-download, and the text itself (preformatted
@@ -33,7 +33,7 @@ class GuideOverlay {
   // Each frame before the ImGui frame: takes the browser's answers, loads or downloads the guide `cfg` names, and ends the browser
   // after a minute without work. Off: closes the overlay and the browser.
   void update(const platform::Config& cfg);
-  // The settings rows, inside the Quality of life table. True when `cfg` changed.
+  // The settings rows, inside the QoL tab's Interface table. True when `cfg` changed.
   bool settings_rows(platform::Config& cfg);
 
   bool open() const { return open_; }

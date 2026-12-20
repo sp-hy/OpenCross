@@ -107,6 +107,17 @@ void BattleView::replay(const render::Frame&, const render::Letterbox& lb, float
         sprites_->draw(op.tex->set, to_x(op.x + dx), to_y(op.y), op.w * canvas_scale, op.h * row_scale, op.u0, op.v0, op.u1, op.v1, op.color);
         if (op.blend) sprites_->set_blend(render::BlendMode::Alpha);
         break;
+      case Op::Shade: {
+        float xy[8];
+        for (size_t i = 0; i < 4; ++i) {
+          xy[i * 2] = to_x(op.quad[i * 2] + dx);
+          xy[i * 2 + 1] = to_y(op.quad[i * 2 + 1]);
+        }
+        const float uv[8] = {0, 0, 1, 0, 0, 1, 1, 1};
+        const u32 colors[4] = {op.corners[0], op.corners[1], op.corners[2], op.corners[3]};
+        sprites_->draw_quad(white_.set, xy, uv, colors);
+        break;
+      }
       case Op::Icon:
         render::draw_element_icon(*sprites_, white_.set, op.icon, to_x(op.x + dx), to_y(op.y), op.w * canvas_scale, op.w * canvas_scale, static_cast<int>(op.color & 0xFF));
         break;

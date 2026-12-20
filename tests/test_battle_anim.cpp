@@ -1006,12 +1006,46 @@ void test_hud_rules() {
   CHECK(bhud::enemy_hp_fill(50, 100, 66) == 33);
   CHECK(bhud::enemy_hp_fill(100, 100, 66) == 66);
   CHECK(bhud::enemy_hp_fill(150, 100, 66) == 66);
-  CHECK(bhud::enemy_hp_tone(100, 100) == 0 && bhud::enemy_hp_tone(26, 100) == 0 && bhud::enemy_hp_tone(25, 100) == 1);
-  CHECK(bhud::enemy_hp_tone(13, 100) == 1 && bhud::enemy_hp_tone(12, 100) == 2);
+  CHECK(bhud::hp_bar_tone(100, 100) == 0 && bhud::hp_bar_tone(51, 100) == 0 && bhud::hp_bar_tone(50, 100) == 1);
+  CHECK(bhud::hp_bar_tone(26, 100) == 1 && bhud::hp_bar_tone(25, 100) == 2);
+  CHECK(bhud::hp_bar_tone(13, 100) == 2 && bhud::hp_bar_tone(12, 100) == 3);
+}
+
+// The bars' change flash: the first value is taken as it is; a change holds its old edge kFlashHold seconds, then eases to the new value
+// in kFlashMove; a change during a flash starts from the edge drawn then.
+void test_bar_flash() {
+  auto near = [](float lhs, float rhs) { return std::fabs(lhs - rhs) < 1e-3f; };
+  bhud::BarFlash flash;
+  flash.follow(100, 1.0f);
+  CHECK(near(flash.edge(1.0f), 100) && near(flash.edge(9.0f), 100));
+  flash.follow(100, 2.0f);
+  CHECK(near(flash.start, 1.0f));
+  flash.follow(60, 2.0f);
+  CHECK(near(flash.edge(2.0f), 100) && near(flash.edge(2.0f + bhud::kFlashHold), 100));
+  const float mid = flash.edge(2.0f + bhud::kFlashHold + bhud::kFlashMove * 0.5f);
+  CHECK(mid < 100 && mid > 60 && near(mid, 70));
+  CHECK(near(flash.edge(2.0f + bhud::kFlashHold + bhud::kFlashMove), 60) && near(flash.edge(5.0f), 60));
+  flash.follow(40, 2.6f);
+  const float from = flash.from;
+  CHECK(from < 100 && from > 60 && near(flash.edge(2.6f), from) && near(flash.edge(2.6f + bhud::kFlashHold), from));
+  flash.follow(90, 9.0f);
+  CHECK(near(flash.from, 40) && near(flash.edge(9.1f), 40) && near(flash.edge(10.0f), 90));
+  // A loss: the fill is the new value, the mark from it to the old edge. A gain: the fill is the old edge, the mark up to the new value.
+  bhud::FlashSpan span = bhud::flash_span(20, 10, 50);
+  CHECK(near(span.fill, 20) && near(span.mark_from, 20) && near(span.mark_to, 30) && !span.gain);
+  span = bhud::flash_span(30, -10, 50);
+  CHECK(near(span.fill, 20) && near(span.mark_from, 20) && near(span.mark_to, 30) && span.gain);
+  span = bhud::flash_span(45, 20, 50);
+  CHECK(near(span.mark_to, 50));
+  span = bhud::flash_span(5, -20, 50);
+  CHECK(near(span.fill, 0) && near(span.mark_to, 5));
+  span = bhud::flash_span(25, 0, 50);
+  CHECK(near(span.fill, 25) && !(span.mark_to > span.mark_from));
 }
 
 int main() {
   test_hud_rules();
+  test_bar_flash();
   test_status_plates();
   test_damage_numbers();
   test_cast_header_float();

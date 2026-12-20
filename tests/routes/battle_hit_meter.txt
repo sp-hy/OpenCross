@@ -1,0 +1,63 @@
+# HIT% pick meter: one bar per strength pick, red until its hit has ended, grey after; the record survives Cross and stacks the next
+# visit's picks on it; a hit that spends the stamina closes the box but leaves the meter up through the return hop, and the re-entry
+# after the turn clears it. An enemy turn that interrupts Kid's visit saves the target: the menu attacks it again by itself and keeps
+# the record; after Cross, Kid's top menu clears it. Shots: hm_01 three weak picks (one ended), hm_02 all ended, hm_03 the next visit's run-up, hm_04 the spending
+# strong hit with the box gone.
+0 wait 30
+- tap confirm                         # skip the intro shots
+- wait 74
+- assert battle meter 0 - 0
+- tap confirm                         # Serge: Attack
+- wait 20
+- tap confirm                         # target -> Serge runs up, the box and the empty meter are up
+- assert battle meter 1 - 0
+- wait 150
+- tap confirm                         # weak hit
+- assert battle meter 1 0 0
+- tap confirm                         # two more weak picks wait for it
+- tap confirm
+- assert battle meter 1 000 0
+- wait 60
+- screenshot hm_01_three_weak.png
+- wait 240
+- assert battle meter 1 000 3         # every hit has ended: all grey
+- screenshot hm_02_ended.png
+- tap cancel                          # Cross: Serge hops home, the record stays
+- assert battle meter 0 000 3
+- wait 120
+- assert battle menu 0 000
+- tap confirm                         # Attack again, the same target
+- wait 20
+- tap confirm
+- assert battle meter 1 000 3         # the old bars show during the run-up
+- wait 20
+- screenshot hm_03_next_visit.png
+- wait 130
+- tap confirm                         # weak: 3 steps recorded, not above 7, so it is added
+- wait 2
+- tap down
+- tap down
+- tap confirm                         # strong waits for it
+- assert battle meter 1 00002 3
+- wait 60
+- assert battle hitbox 0 2 0 0        # the strong hit spent the stamina: the box is gone, the meter stays
+- assert battle meter 1 00002 4
+- screenshot hm_04_spent.png
+- wait 30
+- assert battle meter 1 00002 5       # the last hit has ended: the all-grey meter stays while Serge hops home
+- wait 370
+- assert battle meter 0 - 0           # the turn passed on: the re-entry cleared the record
+- tap confirm                         # Kid: Attack
+- wait 20
+- tap confirm
+- wait 150
+- tap confirm                         # one hit; an enemy turn on Serge follows it and interrupts Kid's visit
+- wait 160
+- assert battle meter 0 2 1           # Kid is home while the enemy acts
+- wait 240
+- assert battle meter 1 2 1           # the menu is back on Kid: Attack on the saved target by itself, the record kept
+- wait 150
+- tap cancel                          # Cross drops the saved target; Kid hops home
+- wait 60
+- assert battle meter 0 - 0           # Kid's top menu cleared the record
+- quit

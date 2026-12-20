@@ -258,11 +258,16 @@ void BattleView::ps1_party_panels() {
     const float px = kPanelX[std::min(count, 3) - 1][std::min(placed++, 2)];
     const Visual& visual = vis_[static_cast<size_t>(i)];
     const bool choosing = i == active_pc_ && (ui_ == Ui::Top || ui_ == Ui::Chain || ui_ == Ui::Element || ui_ == Ui::Target || ui_ == Ui::Dopple || ui_ == Ui::Swap);
+    // [Game] PartyHpBars: the panel grows up by kHpBarLift rows and its upper part (name, level, grid, status icons) goes up with it.
+    const float lift = party_hp_bars_ ? kHpBarLift : 0.0f, upper = py - lift;
+    const size_t frame_from = op_count();
     add_sheet(kSheetPanel, choosing && (tick_count_ & 0x1F) > 15 ? 2 : 1, px, py + 1, kWhiteWord, 3);
     if (unit.hi & 0x3Fu) add_sheet(kSheetPanel, kColourCorner[static_cast<size_t>(std::countr_zero(unit.hi & 0x3Fu))], px, py + 1);
-    add_sheet_name(import::utf8_to_u32(unit.name), px + 4, py + 2);
-    add_sheet(kSheetDigits, std::clamp(unit.gauge + 1, 0, 9) + 1, px + 9, py + 12, kLevelColour);
-    add_sheet(kSheetDigits, 13, px + 4, py + 18, kLevelColour);
+    stretch_panel_frame(frame_from, py, lift);
+    add_sheet_name(import::utf8_to_u32(unit.name), px + 4, upper + 2);
+    add_sheet(kSheetDigits, std::clamp(unit.gauge + 1, 0, 9) + 1, px + 9, upper + 12, kLevelColour);
+    add_sheet(kSheetDigits, 13, px + 4, upper + 18, kLevelColour);
+    if (party_hp_bars_) add_party_hp_bar(i, px, py);
 
     const int hp = std::clamp(static_cast<int>(std::lround(visual.hp_disp)), 0, 99999);
     const u32 hp_colour = hp * 8 <= unit.max_hp ? 0x3080u : hp * 4 <= unit.max_hp ? 0x4080u : kWhiteWord;
@@ -283,12 +288,7 @@ void BattleView::ps1_party_panels() {
     }
     add_sheet(kSheetDigits, 11, px + 28, py + 26, hp_colour);
 
-    const float bar_x = (px + 8) * kPs1Px, bar_y = (py + 35) * kRowScale;
-    add_rect(bar_x, bar_y, 52 * kPs1Px, 4 * kRowScale, col(0, 0, 0));
-    add_rect(bar_x + kPs1Px, bar_y + kRowScale, 50 * kPs1Px, 2 * kRowScale, col(0, 0, 0));
-    const bhud::StaminaFill fill = bhud::stamina_fill(unit.stamina);
-    const u32 bar_colour = fill.colour == bhud::BarColour::Red ? col(255, 0, 0) : fill.colour == bhud::BarColour::Yellow ? col(255, 255, 0) : col(0, 255, 255);
-    add_rect(bar_x + kPs1Px, bar_y + kRowScale, static_cast<float>(fill.width) * kPs1Px, 2 * kRowScale, bar_colour);
+    add_stamina_bar(i, px, py);
     const bool out = unit.stamina < 0;
     const int frame_shift = out ? 12 : 0;
     const std::array<int, 9> sta = split_digits(std::min(std::abs(unit.stamina), 999));
@@ -305,12 +305,12 @@ void BattleView::ps1_party_panels() {
         const size_t idx = static_cast<size_t>(row * data::kGridCols + slot);
         if ((unit.cells[idx] & 0x3FFF) == 0 || !unit.usable[idx]) continue;
         const int frame = unit.gauge < 0 || row > unit.gauge ? 2 : row < unit.gauge || (tick_count_ & 0x3F) < 32 ? 3 : 2;
-        add_sheet(kSheetGrid, frame, px + 18 + 4.0f * static_cast<float>(row), py + 6 + 2.0f * static_cast<float>(slot), kWhiteWord, 1);
+        add_sheet(kSheetGrid, frame, px + 18 + 4.0f * static_cast<float>(row), upper + 6 + 2.0f * static_cast<float>(slot), kWhiteWord, 1);
       }
     const u32 status = visual.status_shown & 0xBBBFFB39u;
     int icon_count = 0;
     for (int k = 0; k < 6 && status; ++k)
-      if (status & kIconMask[k]) add_sheet(kSheetStatus, k + 1, px + 6 + 8.0f * static_cast<float>(icon_count++), py - 6);
+      if (status & kIconMask[k]) add_sheet(kSheetStatus, k + 1, px + 6 + 8.0f * static_cast<float>(icon_count++), upper - 6);
   }
 }
 
@@ -351,9 +351,11 @@ void BattleView::ps1_target_info(int unit, const std::u32string& side) {
   const bool hp_bar = enemy_hp_bar_on(unit, false);
   if (hp_bar) add_enemy_hp_bar(unit, 0x1E, 0xB5, 68);
   if (versus_ ? unit < battle::kPcSlots : (tu.pc || (tu.lo & 0x400000u) || (hp_bar && platform::cheats().enemy_hp_numbers))) {
-    const u32 hp_colour = tu.hp * 8 <= tu.max_hp ? 0x3080u : tu.hp * 4 <= tu.max_hp ? 0x4080u : 0x808080u;
+    // With the bar on the digits show the HP the numbers have shown, as the bar does.
+    const int hp = hp_bar ? vis_[static_cast<size_t>(unit)].hp_shown : tu.hp;
+    const u32 hp_colour = hp * 8 <= tu.max_hp ? 0x3080u : hp * 4 <= tu.max_hp ? 0x4080u : 0x808080u;
     add_sheet(kSheetDigits, 11, 0x37, 0xBB, hp_colour);
-    const std::array<int, 9> cur = split_digits(std::clamp(tu.hp, 0, 999999)), top = split_digits(std::clamp(tu.max_hp, 0, 999999));
+    const std::array<int, 9> cur = split_digits(std::clamp(hp, 0, 999999)), top = split_digits(std::clamp(tu.max_hp, 0, 999999));
     bool started = false;
     for (int k = 0; k < 6; ++k) {
       const int digit = cur[static_cast<size_t>(3 + k)];

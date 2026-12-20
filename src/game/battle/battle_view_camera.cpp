@@ -319,6 +319,7 @@ void BattleView::tick() {
   tick_tex_flips();
   tick_action();
   tick_menu_entry();
+  tick_hit_meter();
   fx_tick();
   for (const auto& [unit, yaw] : pending_rot_) set_rot_now(unit, yaw);
   pending_rot_.clear();

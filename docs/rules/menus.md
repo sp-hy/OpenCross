@@ -563,7 +563,7 @@ The addon `DetailedDescriptions` (`formats/mods.md` section 8, off by default; a
 | Elements: Use list and Allocate (list and grid) | the same box from x 260 (below) | the element's line ("Lv", the level, plus-minus and the level reach, then the target text as the info line builds it, section 5), the status chance (below), the grid's innate-colour caption, then rows 1 and 2 |
 | Element shop (Buy, Sell) | the info panel, 2 rows 16 apart from (0x13E, 0x72), style 0x7B | the status chance, then rows 1 and 2 (the level row, target word and innate note stay where they are) |
 | Blacksmith Sell, trading post goods | the info panel, 4 rows 16 apart from (0x142, 0x5E), style 0x8F | the item's three `waa_spec` rows |
-| Battle element menu | the description window, 3 rows 13 apart from y 0x10, style 1 (`rules/battle.md` 6.12) | row 0 (the target text), the status chance, then rows 1 and 2 |
+| Battle element menu | the description window, 3 rows 13 apart from y 0x10, style 1 (`rules/battle.md` 6.14) | row 0 (the target text), the status chance, then rows 1 and 2 |
 
 The menus' box (frame 0x36 at (253, 332), 236 x 88) keeps the game's text size unless `SmallText` is on:
 

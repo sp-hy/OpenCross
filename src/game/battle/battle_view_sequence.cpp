@@ -53,6 +53,7 @@ void BattleView::begin_group() {
   log::debug("battle: action {} actor {} kind {} events {} at tick {}", e0.action, e0.actor, static_cast<int>(e0.kind), act_.ev.size(), tick_count_);
   for (const battle::ActionEvent& event : act_.ev)
     if (event.target >= 0 && std::find(act_.targets.begin(), act_.targets.end(), event.target) == act_.targets.end()) act_.targets.push_back(event.target);
+  saved_target_action_start();
   // A revive clears the target's death flag and refreshes its low-HP bit from the new HP when the action resolves, before its pack plays:
   // the target holds its knocked-out clip until a script restarts it (Revive's get-up table, or the pack end's idle restart), and those
   // scripts then pick the standing branch. It also sets the idle-pose word to 1 and gives a PC its face flag back (the eye ops act again).
@@ -223,6 +224,7 @@ void BattleView::begin_group() {
       actor_visual.hp_disp = static_cast<float>(bunit(act_.actor).hp);
       actor_visual.hp_shown = bunit(act_.actor).hp;
       actor_visual.status_shown = bunit(act_.actor).lo;
+      reset_bar_flashes(act_.actor);
       // The hop back: the return script jumps to the stand point, moved behind the spot until the newcomer is bound.
       act_.swap_home_x = actor_visual.home_x, act_.swap_home_z = actor_visual.home_z;
       actor_visual.home_x -= actor_visual.home_fx * kSwapBack;
@@ -433,6 +435,7 @@ void BattleView::tick_action() {
     // The executor serialises actions: a PC standing at its target (the chain menu's `engaged_`) ends its turn - the return walk
     // (S5 entry 3) - before another actor's queued action starts.
     if (engaged_ && queue_.front().front().actor != active_pc_) {
+      save_interrupted_target();
       begin_disengage();
       return;
     }
@@ -598,6 +601,7 @@ void BattleView::tick_action() {
 
 void BattleView::end_group() {
   links_.clear();
+  if (!act_.ev.empty()) hit_meter_action_end(act_.actor);
   // After a cast the last pack shot stays until the next command's camera takes over (the pack's shot holds, then the next PC's orbit cuts in,
   // no zen0 in between); the effect end hook selects no shot.
   const bool cast_end = !act_.ev.empty() && act_.ev.front().kind == battle::ActionEvent::Kind::Element && queue_.empty();

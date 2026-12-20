@@ -398,6 +398,7 @@ int ocbattleview_main(int argc, char** argv) {
       view.set_spell_lights(config.lighting || std::getenv("OC_LIGHTING") != nullptr);
       view.set_smooth_fog(config.lighting || std::getenv("OC_LIGHTING") != nullptr);
       view.set_autohide_cast(config.autohide_cast_hud);
+      view.set_bar_options(config.party_hp_bars, config.bar_change_flash);
       // [Shaders] the character shaders (the two enums list the styles in the same order).
       render::CharacterShading shading;
       shading.style = static_cast<render::CharacterShading::Style>(config.character_shader);

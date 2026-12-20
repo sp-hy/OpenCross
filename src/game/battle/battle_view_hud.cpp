@@ -736,6 +736,7 @@ void BattleView::build_hud() {
   cast_header_from_ = cast_header_to_ = 0;
   const bool intro = ui_ == Ui::Intro;
   step_ring();
+  follow_bar_flashes();
 
   // The whole HUD disappears the moment the party runs away and stays off through the settle frames after the run act.
   const bool running = act_.phase == Act::Phase::Run || finish_ == Finish::Fled || battle_->outcome() == battle::Outcome::Fled;

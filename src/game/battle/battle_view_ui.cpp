@@ -5,6 +5,7 @@
 // Layout: the HUD is drawn on a 1280 x 960 canvas; PS1 draw coordinates map to canvas x * kPs1Px (4 per column) and y * kRowScale (960 / 216 per
 // line). Battle text goes through btext(), which picks the font slot, multiplier and shrink rule of a PS1 text style.
 #include "game/battle/battle_view.h"
+#include "game/battle/battle_view_op.h"
 #include "game/battle/battle_view_util.h"
 #include "game/battle/hud_rules.h"
 #include "game/battle/status_plates.h"
@@ -38,6 +39,12 @@ constexpr float kRowScale = kCanvasH / 216.0f;
 // The party panels' PS1 x by how many members are present (their slots left to right), and their row.
 constexpr float kPanelX[3][3] = {{172, 0, 0}, {140, 205, 0}, {108, 172, 236}};
 constexpr float kPanelY = 164;
+
+// The HP bars' fill colour by bhud::hp_bar_tone: green, yellow, orange, red.
+u32 hp_bar_tone(int hp, int max_hp) {
+  static const u32 kTone[4] = {col(40, 190, 60), col(240, 210, 0), col(255, 128, 0), col(220, 30, 0)};
+  return kTone[bhud::hp_bar_tone(hp, max_hp)];
+}
 
 // Plate colour set of an element colour byte: 0..5 one colour, 6 every colour (0xFC, the rainbow set), -1 none.
 int plate_colour_of(u8 colour_bit) {
@@ -525,13 +532,18 @@ void BattleView::build_party_panels() {
     const Visual& visual = vis_[static_cast<size_t>(i)];
     const bool choosing = i == active_pc_ && (ui_ == Ui::Top || ui_ == Ui::Chain || ui_ == Ui::Element || ui_ == Ui::Target || ui_ == Ui::Dopple || ui_ == Ui::Swap);
     const bool blink = choosing && (tick_count_ & 0x1F) > 15;
+    // [Game] PartyHpBars: the panel grows up by kHpBarLift rows and its upper part (name, level, grid, status icons) goes up with it.
+    const float lift = party_hp_bars_ ? kHpBarLift : 0.0f, upper = py - lift;
     const float waku_x = px * kPs1Px, waku_y = (py - 1) * kRowScale, waku_w = 64 * kPs1Px, waku_h = 48 * kRowScale;
+    const size_t frame_from = op_count();
     add_img(hud_[kHWakuBase], waku_x, waku_y, waku_w, waku_h, 0, 0, 1, 1, 0xFFFFFFFFu, 3);
     add_img(blink ? hud_[kHWakuAct] : hud_[kHWaku], waku_x, waku_y, waku_w, waku_h);
     if (unit.hi & 0x3Fu) add_img(hud_[kHWakuColour + static_cast<size_t>(std::countr_zero(unit.hi & 0x3Fu))], waku_x, waku_y, waku_w, waku_h);
-    btext(0x80, import::utf8_to_u32(unit.name), px + 4, py + 2, 0x8A8A8A);
-    btext(4, digits_u32(std::clamp(unit.gauge + 1, 0, 9)), px + 9, py + 12, kLvGreen);
-    btext(5, U"Lv", px + 4 - (lang == 1 || lang == 2 ? 1.0f : 0.0f), py + 18, kLvGreen);
+    stretch_panel_frame(frame_from, py, lift);
+    btext(0x80, import::utf8_to_u32(unit.name), px + 4, upper + 2, 0x8A8A8A);
+    btext(4, digits_u32(std::clamp(unit.gauge + 1, 0, 9)), px + 9, upper + 12, kLvGreen);
+    btext(5, U"Lv", px + 4 - (lang == 1 || lang == 2 ? 1.0f : 0.0f), upper + 18, kLvGreen);
+    if (party_hp_bars_) add_party_hp_bar(i, px, py);
 
     const int hp = std::clamp(static_cast<int>(std::lround(visual.hp_disp)), 0, 999);
     const u32 hp_col = hp_colour(hp, unit.max_hp);
@@ -544,12 +556,7 @@ void BattleView::build_party_panels() {
 
     const bool out = unit.stamina < 0;
     const int stamina = std::min(std::abs(unit.stamina), 999);
-    const float bar_x = (px + 8) * kPs1Px, bar_y = (py + 35) * kRowScale;
-    add_rect(bar_x, bar_y, 52 * kPs1Px, 4 * kRowScale, col(0, 0, 0));
-    add_rect(bar_x + kPs1Px, bar_y + kRowScale, 50 * kPs1Px, 2 * kRowScale, col(0, 0, 0));
-    const bhud::StaminaFill fill = bhud::stamina_fill(unit.stamina);
-    const u32 bar_colour = fill.colour == bhud::BarColour::Red ? col(255, 0, 0) : fill.colour == bhud::BarColour::Yellow ? col(255, 255, 0) : col(0, 255, 255);
-    add_rect(bar_x + kPs1Px, bar_y + kRowScale, static_cast<float>(fill.width) * kPs1Px, 2 * kRowScale, bar_colour);
+    add_stamina_bar(i, px, py);
     const float text_y = jp ? py + 38.5f : py + 37.8f;
     btext(out ? (jp ? 0x10082 : 0x82) : (jp ? 0x10005 : 5), out ? kOutLabel[lang] : kStaLabel[lang], out ? px + 22 : px + 26, text_y, 0x8A8A8A);
     const int digit_style = out ? 0x82 : 5;
@@ -568,7 +575,7 @@ void BattleView::build_party_panels() {
         if ((unit.cells[idx] & 0x3FFF) == 0 || !unit.usable[idx]) continue;
         const int gauge_state = unit.gauge < 0 ? 2 : row == unit.gauge ? 1 : row < unit.gauge ? 3 : 2;
         const bool first = gauge_state == 3 || (gauge_state == 1 && (tick_count_ & 0x3F) < 32);
-        const float cell_x = (px + 18 + 4.0f * static_cast<float>(row)) * kPs1Px, cell_y = (py + 6 + 2.0f * static_cast<float>(slot)) * kRowScale;
+        const float cell_x = (px + 18 + 4.0f * static_cast<float>(row)) * kPs1Px, cell_y = (upper + 6 + 2.0f * static_cast<float>(slot)) * kRowScale;
         add_img(first ? hud_[kHGg1] : hud_[kHGg2], cell_x, cell_y, 5 * kPs1Px, 3 * kRowScale);
       }
     static constexpr u32 kIconMask[6] = {0x00B00008u, 0x00000B01u, 0xB0000020u, 0x0B000010u, 0x0000F000u, 0x000F0000u};
@@ -577,7 +584,7 @@ void BattleView::build_party_panels() {
     for (int k = 0; k < 6 && status; ++k) {
       if (!(status & kIconMask[k])) continue;
       const float u0 = 0.0075f + 0.3f * static_cast<float>(k % 3), v0 = 0.0075f + 0.3125f * static_cast<float>(k / 3);
-      add_img(hud_[kHStatus], (px + 6 + 8.0f * static_cast<float>(icon_count++)) * kPs1Px, (py - 8) * kRowScale, 6 * kPs1Px, 5 * kRowScale, u0, v0, u0 + 0.285f, v0 + 0.2975f);
+      add_img(hud_[kHStatus], (px + 6 + 8.0f * static_cast<float>(icon_count++)) * kPs1Px, (upper - 8) * kRowScale, 6 * kPs1Px, 5 * kRowScale, u0, v0, u0 + 0.285f, v0 + 0.2975f);
     }
   }
 }
@@ -1590,6 +1597,7 @@ void BattleView::auto_chain() {
   const int cost = battle_->chain_cost(hit_level, bunit(active_pc_));
   if (cost > hit_budget_) return;
   hit_budget_ -= cost;
+  hit_meter_pick(hit_level);
   chain_pick(hit_level);
 }
 
@@ -1639,6 +1647,7 @@ void BattleView::hit_box_input(bool ok, bool cancel, int vdir, int hit_pass) {
   // A hit row plays SFX 0x27 - row.
   audio_.play_menu(0x27 - chain_cursor_);
   hit_budget_ -= cost;
+  hit_meter_pick(chain_cursor_);
   if (hit_running) hit_queue_.push_back(chain_cursor_);
   else chain_pick(chain_cursor_);
 }
@@ -1731,6 +1740,12 @@ void BattleView::handle_input(const platform::Input& in) {
       if (!auto_) audio_.play_menu(0x16);
     }
     begin_menu_entry(active_pc_);
+  }
+  // The saved PC's top menu runs as soon as the menu is back on it after the enemy actions, without waiting for its window: it attacks
+  // the saved target again, or clears the meter's record once a HIT% leave key has dropped the target.
+  if (ui_ == Ui::Top && !versus_ && saved_pc_ >= 0 && active_pc_ == saved_pc_ && entry_pc_ == active_pc_ && !enemy_turn_pending()) {
+    if (!saved_ok_) hit_meter_clear();
+    else if (resume_saved_attack()) return;
   }
   // The top menu takes no input until its entry is over; what is pressed before is dropped.
   if (ui_ == Ui::Top && !menu_live()) return;
@@ -1873,8 +1888,8 @@ void BattleView::handle_input(const platform::Input& in) {
       if (vdir != 0) audio_.play_menu(1);
       if (!ok) break;
       if (cursor_memory_ && active_pc_ >= 0 && active_pc_ < battle::kPcSlots) top_mem_[active_pc_] = top_cursor_;
-      // Attack / Element confirmed (the element row may still be refused with 0x18 below).
-      if (top_cursor_ <= 1) audio_.play_menu(8);
+      // Attack / Element confirmed (the element row may still be refused with 0x18 below); silent for the saved PC.
+      if (top_cursor_ <= 1 && active_pc_ != saved_pc_) audio_.play_menu(8);
       const int command = top_row_command(top_cursor_, rows == 5, versus_);
       pending_cmd_ = {};
       pending_cmd_.actor = active_pc_;
@@ -2096,6 +2111,7 @@ void BattleView::handle_input(const platform::Input& in) {
       if (cancel) {
         audio_.play_menu(6);
         hdr_on_ = false;
+        if (pending_cmd_.kind == battle::Command::Kind::Attack) saved_pc_ = -1;
         ui_ = pending_cmd_.kind == battle::Command::Kind::Element ? Ui::Element : Ui::Top;
         pending_cmd_.chain.clear();
         break;
@@ -2108,8 +2124,11 @@ void BattleView::handle_input(const platform::Input& in) {
         break;
       }
       if (ok && !targets_.empty()) {
-        audio_.play_menu(0x28);
         pending_cmd_.target = targets_[static_cast<size_t>(target_cursor_)];
+        // The saved PC confirms its attack target in silence and stays saved on the saved target; any other confirm ends the saving.
+        const bool saved = pending_cmd_.kind == battle::Command::Kind::Attack && active_pc_ == saved_pc_;
+        if (!saved) audio_.play_menu(0x28);
+        if (!saved || pending_cmd_.target != saved_target_) saved_pc_ = -1;
         // The caster remembers its last confirmed enemy; a party target leaves the memory alone.
         if (active_pc_ >= 0 && active_pc_ < battle::kPcSlots && pending_cmd_.target >= battle::kPcSlots) tgt_mem_[active_pc_] = pending_cmd_.target;
         if (pending_cmd_.kind == battle::Command::Kind::Attack) begin_engage(active_pc_, pending_cmd_.target);
@@ -2268,6 +2287,7 @@ void BattleView::build_command_ui() {
   if (active_pc_ >= 0 && ui_ == Ui::Dopple) build_dopple_ui();
   if (active_pc_ >= 0 && ui_ == Ui::Swap) build_swap_ui();
   build_entry_outline();
+  build_hit_meter();
   if (active_pc_ < 0 || !(ui_ == Ui::Top || hit_box_shown() || ui_ == Ui::Element || ui_ == Ui::Target)) return;
   const battle::Unit& unit = bunit(active_pc_);
   // Command window (white-bordered black box at PS1 (28, 160), 68 x 51.2; rows 10 px apart, the animated red diamond cursor left of the row).
@@ -2416,16 +2436,101 @@ bool BattleView::enemy_hp_bar_on(int unit, bool over_enemy) const {
   return tu.present && bhud::enemy_hp_shown(static_cast<int>(cheats.enemy_hp_mode), !tu.pc, versus_, defeated);
 }
 
-// The bar copies the stamina bar's build: a black 1 px frame round a track, the fill inside it in the party HP digits' colour (white,
-// orange at a quarter, red-orange at an eighth); the track is dark grey so the lost part shows.
+// The bar copies the stamina bar's build: a black 1 px frame round a track, the fill inside it in the HP bar tone (green, yellow at half,
+// orange at a quarter, red at an eighth); the track is dark grey so the lost part shows. It shows the HP the numbers have shown.
 void BattleView::add_enemy_hp_bar(int unit, float x, float y, float width) {
   const battle::Unit& tu = bunit(unit);
-  const float bar_x = x * kPs1Px, bar_y = y * kRowScale;
+  const int hp = vis_[static_cast<size_t>(unit)].hp_shown;
+  const float bar_x = x * kPs1Px, bar_y = y * kRowScale, track = width - 2;
   add_rect(bar_x, bar_y, width * kPs1Px, 4 * kRowScale, col(0, 0, 0));
-  add_rect(bar_x + kPs1Px, bar_y + kRowScale, (width - 2) * kPs1Px, 2 * kRowScale, col(60, 60, 60));
-  const int fill = bhud::enemy_hp_fill(tu.hp, tu.max_hp, static_cast<int>(width) - 2);
-  static const u32 kTone[3] = {col(255, 255, 255), col(255, 128, 0), col(255, 96, 0)};
-  if (fill > 0) add_rect(bar_x + kPs1Px, bar_y + kRowScale, static_cast<float>(fill) * kPs1Px, 2 * kRowScale, kTone[bhud::enemy_hp_tone(tu.hp, tu.max_hp)]);
+  add_rect(bar_x + kPs1Px, bar_y + kRowScale, track * kPs1Px, 2 * kRowScale, col(60, 60, 60));
+  const int fill = bhud::enemy_hp_fill(hp, tu.max_hp, static_cast<int>(track));
+  add_bar_fill(bar_x + kPs1Px, bar_y + kRowScale, track, static_cast<float>(fill), hp_flash_offset(unit, track), hp_bar_tone(hp, tu.max_hp));
+}
+
+// [Game] PartyHpBars: the stamina bar's build (a black 52 x 4 frame, a black track one pixel in and the fill) at (px + 8, py + 22), in the
+// rows the grown panel frees between the lifted grid / level block and the HP digits. The fill is the shown HP's share of the maximum in
+// the HP bar tones.
+void BattleView::add_party_hp_bar(int unit, float px, float py) {
+  constexpr float kWidth = 52, kTrack = kWidth - 2;
+  const battle::Unit& unit_rec = bunit(unit);
+  const int hp = vis_[static_cast<size_t>(unit)].hp_shown;
+  const float bar_x = (px + 8) * kPs1Px, bar_y = (py + 22) * kRowScale;
+  add_rect(bar_x, bar_y, kWidth * kPs1Px, 4 * kRowScale, col(0, 0, 0));
+  add_rect(bar_x + kPs1Px, bar_y + kRowScale, kTrack * kPs1Px, 2 * kRowScale, col(0, 0, 0));
+  const int fill = bhud::enemy_hp_fill(hp, unit_rec.max_hp, static_cast<int>(kTrack));
+  add_bar_fill(bar_x + kPs1Px, bar_y + kRowScale, kTrack, static_cast<float>(fill), hp_flash_offset(unit, kTrack), hp_bar_tone(hp, unit_rec.max_hp));
+}
+
+// The panel frame's ops from `from` on, cut into three bands by the panel's rows: above py + kPanelSplitTop (the slanted corner) the band
+// moves up by `lift` rows, below py + kPanelSplitBottom (the HP digits, the stamina bar and the art's slot under it) it stays, and the
+// band between, plain side edges only, stretches to fill the rows freed.
+void BattleView::stretch_panel_frame(size_t from, float py, float lift) {
+  if (lift <= 0.0f || from >= ops_.size()) return;
+  const float split_top = (py + kPanelSplitTop) * kRowScale, split_bottom = (py + kPanelSplitBottom) * kRowScale, rise = lift * kRowScale;
+  const float stretch = (split_bottom - split_top + rise) / (split_bottom - split_top);
+  auto moved = [&](float y) { return y >= split_bottom ? y : y <= split_top ? y - rise : split_bottom - (split_bottom - y) * stretch; };
+  std::vector<Op> frame(std::make_move_iterator(ops_.begin() + static_cast<std::ptrdiff_t>(from)), std::make_move_iterator(ops_.end()));
+  ops_.resize(from);
+  for (const Op& op : frame) {
+    const float bounds[4] = {op.y, std::clamp(split_top, op.y, op.y + op.h), std::clamp(split_bottom, op.y, op.y + op.h), op.y + op.h};
+    for (int band = 0; band < 3; ++band) {
+      if (bounds[band + 1] <= bounds[band] || op.h <= 0.0f) continue;
+      Op piece = op;
+      const float t0 = (bounds[band] - op.y) / op.h, t1 = (bounds[band + 1] - op.y) / op.h;
+      piece.v0 = op.v0 + (op.v1 - op.v0) * t0;
+      piece.v1 = op.v0 + (op.v1 - op.v0) * t1;
+      piece.y = moved(bounds[band]);
+      piece.h = moved(bounds[band + 1]) - piece.y;
+      ops_.push_back(std::move(piece));
+    }
+  }
+}
+
+void BattleView::add_stamina_bar(int unit, float px, float py) {
+  const float bar_x = (px + 8) * kPs1Px, bar_y = (py + 35) * kRowScale;
+  add_rect(bar_x, bar_y, 52 * kPs1Px, 4 * kRowScale, col(0, 0, 0));
+  add_rect(bar_x + kPs1Px, bar_y + kRowScale, 50 * kPs1Px, 2 * kRowScale, col(0, 0, 0));
+  const bhud::StaminaFill fill = bhud::stamina_fill(bunit(unit).stamina);
+  const u32 bar_colour = fill.colour == bhud::BarColour::Red ? col(255, 0, 0) : fill.colour == bhud::BarColour::Yellow ? col(255, 255, 0) : col(0, 255, 255);
+  const float edge_offset = bar_flash_ ? stamina_flash_[static_cast<size_t>(unit)].edge(time_) - static_cast<float>(fill.width) : 0.0f;
+  add_bar_fill(bar_x + kPs1Px, bar_y + kRowScale, 50, static_cast<float>(fill.width), edge_offset, bar_colour);
+}
+
+// The fill from canvas (left, top), then the flash's mark: a light red over the part lost, a light green over the part gained, lighter than
+// the red and green fills so a mark still shows next to them.
+void BattleView::add_bar_fill(float left, float top, float track, float fill, float edge_offset, u32 colour) {
+  const bhud::FlashSpan span = bhud::flash_span(fill, edge_offset, track);
+  if (span.fill > 0) add_rect(left, top, span.fill * kPs1Px, 2 * kRowScale, colour);
+  if (span.mark_to > span.mark_from)
+    add_rect(left + span.mark_from * kPs1Px, top, (span.mark_to - span.mark_from) * kPs1Px, 2 * kRowScale, span.gain ? col(160, 255, 160) : col(255, 110, 110));
+}
+
+float BattleView::hp_flash_offset(int unit, float track) const {
+  const int max_hp = bunit(unit).max_hp;
+  if (!bar_flash_ || max_hp <= 0) return 0.0f;
+  const float shown = static_cast<float>(vis_[static_cast<size_t>(unit)].hp_shown);
+  return (hp_flash_[static_cast<size_t>(unit)].edge(time_) - shown) * track / static_cast<float>(max_hp);
+}
+
+// [Game] BarChangeFlash: every unit's HP flash follows its shown HP and every party panel's stamina flash its bar's fill, whether a bar is
+// drawn or not, so a bar shows a change from the moment it happened. Off: the flashes rest and the next value is taken as it is.
+void BattleView::follow_bar_flashes() {
+  for (int i = 0; i < battle::kUnits; ++i) {
+    bhud::BarFlash& hp_flash = hp_flash_[static_cast<size_t>(i)];
+    if (!bar_flash_ || !bunit(i).present) {
+      hp_flash = {};
+      if (i < battle::kPcSlots) stamina_flash_[static_cast<size_t>(i)] = {};
+      continue;
+    }
+    hp_flash.follow(static_cast<float>(vis_[static_cast<size_t>(i)].hp_shown), time_);
+    if (i < battle::kPcSlots) stamina_flash_[static_cast<size_t>(i)].follow(static_cast<float>(bhud::stamina_fill(bunit(i).stamina).width), time_);
+  }
+}
+
+void BattleView::reset_bar_flashes(int unit) {
+  hp_flash_[static_cast<size_t>(unit)] = {};
+  if (unit < battle::kPcSlots) stamina_flash_[static_cast<size_t>(unit)] = {};
 }
 
 // The bars of the whole battle: above the head of each living enemy that is on stage, centred, 40 PS1 px wide, with "HP / max" over it when
@@ -2435,7 +2540,9 @@ void BattleView::build_enemy_hp_bars() {
   for (int i = 0; i < battle::kUnits; ++i) {
     const battle::Unit& tu = bunit(i);
     const Visual& visual = vis_[static_cast<size_t>(i)];
-    if (!tu.present || tu.pc || tu.hp <= 0 || !visual.has_model || !enemy_hp_bar_on(i, true)) continue;
+    // A bar whose number took the last HP stays while its flash shows the loss.
+    if (!tu.present || tu.pc || !visual.has_model || !enemy_hp_bar_on(i, true)) continue;
+    if (visual.hp_shown <= 0 && hp_flash_offset(i, kWidth - 2) <= 0.0f) continue;
     if (visual.fade <= 0.0f || fx_hidden_[static_cast<size_t>(i)] || unplaced_[static_cast<size_t>(i)] || anm_hidden(i)) continue;
     if (ghosted(i) && !entry_shown_[static_cast<size_t>(i)]) continue;
     const std::array<float, 3> world = unit_world(i, 1.0f);
@@ -2445,8 +2552,9 @@ void BattleView::build_enemy_hp_bars() {
     const size_t from = op_count();
     add_enemy_hp_bar(i, x - kWidth / 2, y, kWidth);
     if (platform::cheats().enemy_hp_numbers) {
-      const std::u32string text = digits_u32(std::clamp(tu.hp, 0, 99999)) + U"/" + digits_u32(std::clamp(tu.max_hp, 0, 99999));
-      btext(0x85, text, x, y - 9.0f, hp_colour(tu.hp, tu.max_hp));
+      const int hp = std::clamp(visual.hp_shown, 0, 99999);
+      const std::u32string text = digits_u32(hp) + U"/" + digits_u32(std::clamp(tu.max_hp, 0, 99999));
+      btext(0x85, text, x, y - 9.0f, hp_colour(hp, tu.max_hp));
     }
     set_group(from, 2);
   }
@@ -2565,7 +2673,8 @@ void BattleView::build_target_ui(bool cam_hint) {
     if (hp_bar) add_enemy_hp_bar(tu_i, 0x1E, 0xB5, 68);
     // HP known: every PC, an enemy only once an Infoscope landed on it. A versus battle never shows the other party's.
     if (versus_ ? tu_i < battle::kPcSlots : (tu.pc || (tu.lo & 0x400000u) || (hp_bar && platform::cheats().enemy_hp_numbers))) {
-      const int hp = std::clamp(tu.hp, 0, 99999), mhp = std::clamp(tu.max_hp, 0, 99999);
+      // With the bar on the digits show the HP the numbers have shown, as the bar does.
+      const int hp = std::clamp(hp_bar ? vis_[static_cast<size_t>(tu_i)].hp_shown : tu.hp, 0, 99999), mhp = std::clamp(tu.max_hp, 0, 99999);
       const u32 hpc = hp_colour(hp, mhp);
       btext(4, U"/", 0x37, 0xBB, hpc);
       const std::u32string cur = digits_u32(hp), mx = digits_u32(mhp);

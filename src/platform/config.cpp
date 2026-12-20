@@ -409,6 +409,8 @@ bool Config::load(const std::filesystem::path& file) {
   cheats.damage_dealt_percent = std::clamp(parse_int(ini.get("Cheats", "DamageDealtPercent"), cheats.damage_dealt_percent), 25, 400);
   cheats.difficulty_bosses_only = parse_bool(ini.get("Cheats", "DifficultyBossesOnly"), cheats.difficulty_bosses_only);
   retry_battle = parse_bool(ini.get("Game", "RetryBattle"), retry_battle);
+  party_hp_bars = parse_bool(ini.get("Game", "PartyHpBars"), party_hp_bars);
+  bar_change_flash = parse_bool(ini.get("Game", "BarChangeFlash"), bar_change_flash);
   {
     const std::string mode = ini.get("Cheats", "EnemyHpBars"), place = ini.get("Cheats", "EnemyHpPlace");
     for (size_t i = 0; i < std::size(kEnemyHpModeNames); ++i)
@@ -612,6 +614,8 @@ Ini Config::to_ini() const {
   ini.set("Cheats", "DamageDealtPercent", std::to_string(cheats.damage_dealt_percent));
   ini.set("Cheats", "DifficultyBossesOnly", on_off(cheats.difficulty_bosses_only));
   ini.set("Game", "RetryBattle", on_off(retry_battle));
+  ini.set("Game", "PartyHpBars", on_off(party_hp_bars));
+  ini.set("Game", "BarChangeFlash", on_off(bar_change_flash));
   ini.set("Cheats", "EnemyHpBars", kEnemyHpModeNames[static_cast<size_t>(cheats.enemy_hp_mode)]);
   ini.set("Cheats", "EnemyHpNumbers", on_off(cheats.enemy_hp_numbers));
   ini.set("Cheats", "EnemyHpPlace", kEnemyHpPlaceNames[static_cast<size_t>(cheats.enemy_hp_place)]);

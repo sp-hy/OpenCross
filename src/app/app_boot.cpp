@@ -277,8 +277,8 @@ bool App::init_render() {
   load_shader_looks();
   ui.on_restart = [this] { restart_for_update = true; };
   guide.init(platform::local_data_dir() / "guides");
-  ui.quality_rows = [this] {
-    opencross_menu_row();
+  ui.qol_menu_rows = [this] { opencross_menu_row(); };
+  ui.qol_interface_rows = [this] {
     if (guide.settings_rows(config)) ui.mark_changed();
   };
   ui.add_tab("Mods", [this] {
