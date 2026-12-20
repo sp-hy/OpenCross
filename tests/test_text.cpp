@@ -1016,6 +1016,7 @@ void test_disc_text() {
 // and resolves character speaker names back to speaker ids.
 void test_dialogue_page_clean() {
   std::string speaker;
+  const auto known = [](std::string_view) { return true; };
   CHECK(import::clean_dialogue_page("イレーネス\n「どうしたのです、\n　セルジュ、\n　ぼぉっとして？", &speaker) ==
         "どうしたのです、 セルジュ、 ぼぉっとして？");
   CHECK(speaker == "イレーネス");
@@ -1028,10 +1029,10 @@ void test_dialogue_page_clean() {
   CHECK(import::clean_dialogue_page("眠れる龍と人と運命との、\n最後の戦いがはじまる……。\nセルジュよ、その時おまえは\nどの側に立っておる？", &speaker) ==
         "眠れる龍と人と運命との、 最後の戦いがはじまる……。 セルジュよ、その時おまえは どの側に立っておる？");
   CHECK(speaker.empty());
-  CHECK(import::clean_dialogue_page("Miki:\nWhat is it,\nSerge?\nYou look troubled.", &speaker) ==
+  CHECK(import::clean_dialogue_page("Miki:\nWhat is it,\nSerge?\nYou look troubled.", &speaker, known) ==
         "What is it, Serge? You look troubled.");
   CHECK(speaker == "Miki");
-  CHECK(import::clean_dialogue_page("Leena\xC2\xA0:\nQu'est-ce qui se passe, Serge\xC2\xA0?", &speaker) ==
+  CHECK(import::clean_dialogue_page("Leena\xC2\xA0:\nQu'est-ce qui se passe, Serge\xC2\xA0?", &speaker, known) ==
         "Qu'est-ce qui se passe, Serge ?");
   CHECK(speaker == "Leena");
   CHECK(import::clean_dialogue_page("ラディウス\n「まずは「攻撃」を選んで敵をなぐるのが基本じゃ。", &speaker) ==
@@ -1046,13 +1047,15 @@ void test_dialogue_page_clean() {
   CHECK(speaker.empty());
   CHECK(import::clean_dialogue_page(" \n　\t ", &speaker).empty());
 
-  // strip_colon_header = false preserves item/system lines and later-page narrative colons while still stripping JP "Name\n「".
-  CHECK(import::clean_dialogue_page("Serge findet:\nHeiltrank!", &speaker, false) == "Serge findet: Heiltrank!");
+  // A colon line is a header only when its name is a speaker: item lines and narrative colons stay, and the JP "Name\n「" header strips without a lookup.
+  CHECK(import::clean_dialogue_page("Serge findet:\nHeiltrank!", &speaker) == "Serge findet: Heiltrank!");
   CHECK(speaker.empty());
-  CHECK(import::clean_dialogue_page("Oh, you mean my lesser half:\nmy husband.", &speaker, false) ==
+  CHECK(import::clean_dialogue_page("Oh, you mean my lesser half:\nmy husband.", &speaker) ==
         "Oh, you mean my lesser half: my husband.");
   CHECK(speaker.empty());
-  CHECK(import::clean_dialogue_page("ジンジルクス\n「なんじら、", &speaker, false) == "なんじら、");
+  CHECK(import::clean_dialogue_page("Miki:\nHi.", &speaker, [](std::string_view name) { return name == "Serge"; }) == "Miki: Hi.");
+  CHECK(speaker.empty());
+  CHECK(import::clean_dialogue_page("ジンジルクス\n「なんじら、", &speaker) == "なんじら、");
   CHECK(speaker == "ジンジルクス");
 
   // Exclamations, em-dashes, and unclosed guillemets are sentences rather than speaker headers; closed-quote speaker names still strip.
@@ -1062,7 +1065,7 @@ void test_dialogue_page_clean() {
   CHECK(speaker.empty());
   CHECK(import::clean_dialogue_page("—Serge se pregunta qué es mejor:\nAyudar.", &speaker) == "—Serge se pregunta qué es mejor: Ayudar.");
   CHECK(speaker.empty());
-  CHECK(import::clean_dialogue_page("«\xC2\xA0Teddy\xC2\xA0» (Yutaka Sano)\xC2\xA0:\nSalut\xC2\xA0!", &speaker) == "Salut !");
+  CHECK(import::clean_dialogue_page("«\xC2\xA0Teddy\xC2\xA0» (Yutaka Sano)\xC2\xA0:\nSalut\xC2\xA0!", &speaker, known) == "Salut !");
   CHECK(speaker == "«\xC2\xA0Teddy\xC2\xA0» (Yutaka Sano)");
 
   import::LangTables tables;
@@ -1101,7 +1104,7 @@ void test_dialogue_page_clean() {
   }
   {
     const auto pages = run_extract("{KORCHA%}'s Ma:\\nOh my, who are you?{mend}", import::Lang::En);
-    CHECK(pages.size() == 1 && pages[0].text == "Oh my, who are you?" && pages[0].speaker == -1);
+    CHECK(pages.size() == 1 && pages[0].text == "Korcha's Ma: Oh my, who are you?" && pages[0].speaker == -1);
   }
   {
     const auto pages = run_extract("Sound of a gong{bpage}\\n{FARGO%}:\\nArr!{bpage}\\nWell, who cares?{mend}", import::Lang::En);

@@ -99,11 +99,12 @@ Message flatten(const Message& message, const TextContext& ctx);
 // Debug rendering of a token list (one compact line), e.g. `[txt "Hi"][nl][wait 20][page]`.
 std::string describe(const Message& message);
 
-// Normalises one displayed dialogue page for debug logging: strips a leading speaker header ("Name\n「" or, when
-// `strip_colon_header` is true, "Name:\n" / "Name：\n") and an unclosed opening "「", collapses line breaks and spaces
-// (including U+3000 and U+00A0) into single ASCII spaces, and trims the ends. When `speaker_name` is non-null, writes
-// any stripped speaker header name (empty when none).
-std::string clean_dialogue_page(std::string_view raw, std::string* speaker_name = nullptr, bool strip_colon_header = true);
+// Normalises one displayed dialogue page for debug logging: strips a leading speaker header ("Name\n「", or "Name:\n" /
+// "Name：\n" when `is_speaker` accepts Name) and an unclosed opening "「", collapses line breaks and spaces (including
+// U+3000 and U+00A0) into single ASCII spaces, and trims the ends. When `speaker_name` is non-null, writes any stripped
+// speaker header name (empty when none). A null `is_speaker` keeps colon lines.
+std::string clean_dialogue_page(std::string_view raw, std::string* speaker_name = nullptr,
+                                const std::function<bool(std::string_view)>& is_speaker = {});
 
 // Speaker tag table: id 0..49 -> "SERGE" ... ; nullptr for the unused ids 44..48.
 const char* speaker_tag(int id);

@@ -1650,17 +1650,13 @@ int LangTables::speaker_id_for_name(std::string_view name, Lang lang) {
   return -1;
 }
 
-std::string clean_dialogue_page(std::string_view raw, std::string* speaker_name, bool strip_colon_header) {
+std::string clean_dialogue_page(std::string_view raw, std::string* speaker_name, const std::function<bool(std::string_view)>& is_speaker) {
   if (speaker_name) speaker_name->clear();
   constexpr std::string_view kOpenQuote = "\xE3\x80\x8C";
   constexpr std::string_view kCloseQuote = "\xE3\x80\x8D";
   constexpr std::string_view kFullSpace = "\xE3\x80\x80";
   constexpr std::string_view kNbsp = "\xC2\xA0";
   constexpr std::string_view kFullColon = "\xEF\xBC\x9A";
-  constexpr std::string_view kInvExcl = "\xC2\xA1";
-  constexpr std::string_view kEmDash = "\xE2\x80\x94";
-  constexpr std::string_view kOpenGuil = "\xC2\xAB";
-  constexpr std::string_view kCloseGuil = "\xC2\xBB";
 
   const auto blank_prefix = [&](std::string_view sv, bool include_nl) -> size_t {
     if (sv.empty()) return 0;
@@ -1712,14 +1708,11 @@ std::string clean_dialogue_page(std::string_view raw, std::string* speaker_name,
       if (speaker_name) *speaker_name = std::string(first);
       body = rest.substr(kOpenQuote.size());
       stripped_header = true;
-    } else if (strip_colon_header && !first.empty()) {
+    } else if (is_speaker && !first.empty()) {
       std::string_view name;
       if (first.ends_with(":")) name = trim_view(first.substr(0, first.size() - 1), false);
       else if (first.ends_with(kFullColon)) name = trim_view(first.substr(0, first.size() - kFullColon.size()), false);
-      const bool looks_like_sentence = name.find('!') != std::string_view::npos || name.find(kInvExcl) != std::string_view::npos ||
-                                       name.starts_with(kEmDash) ||
-                                       (name.starts_with(kOpenGuil) && name.find(kCloseGuil) == std::string_view::npos);
-      if (!name.empty() && !looks_like_sentence) {
+      if (!name.empty() && is_speaker(name)) {
         if (speaker_name) *speaker_name = std::string(name);
         body = rest;
         stripped_header = true;
@@ -1758,7 +1751,6 @@ bool is_blank_u32(char32_t ch) { return ch == U' ' || ch == U'\t' || ch == U'\r'
 
 struct PageHints {
   int tag_speaker = -1;
-  bool item_line2 = false;
   bool jp_thought_header = false;
 };
 
@@ -1806,7 +1798,6 @@ PageHints inspect_dialogue_page(const std::vector<Token>& tokens, size_t from, s
     }
     break;
   }
-  if (l2 < to && (tokens[l2].kind == TokKind::ItemWork || tokens[l2].kind == TokKind::Item)) hints.item_line2 = true;
 
   if (hide || cur >= nl) return hints;
   const Token& first = tokens[cur];
@@ -1879,23 +1870,15 @@ std::vector<DialoguePage> extract_dialogue_pages(const Message& raw, const Messa
       if (const size_t nl = page_raw.find('\n'); nl != std::string_view::npos) page_raw.remove_prefix(nl + 1);
     }
     std::string header_name;
-    const bool strip_colon = !hints.item_line2 && (i == 0 || hints.tag_speaker >= 0);
-    std::string cleaned = clean_dialogue_page(page_raw, &header_name, strip_colon);
-    if (i > 0 && !hints.item_line2 && !strip_colon && header_name.empty()) {
-      std::string cand_name;
-      std::string cand_cleaned = clean_dialogue_page(page_raw, &cand_name, true);
-      if (!cand_name.empty() && tables.speaker_id_for_name(cand_name, lang) >= 0) {
-        header_name = std::move(cand_name);
-        cleaned = std::move(cand_cleaned);
-      }
-    }
+    const auto is_speaker = [&](std::string_view name) { return hints.tag_speaker >= 0 || tables.speaker_id_for_name(name, lang) >= 0; };
+    const std::string cleaned = clean_dialogue_page(page_raw, &header_name, is_speaker);
     if (hints.tag_speaker >= 0) {
       cur_speaker = hints.tag_speaker;
     } else if (!header_name.empty()) {
       if (const int id = tables.speaker_id_for_name(header_name, lang); id >= 0) cur_speaker = id;
       else if (i == 0 && show_speaker <= 0) cur_speaker = -1;
     }
-    pages.push_back({std::move(cleaned), cur_speaker});
+    pages.push_back({cleaned, cur_speaker});
   }
   return pages;
 }

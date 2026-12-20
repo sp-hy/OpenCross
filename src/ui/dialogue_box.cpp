@@ -1442,8 +1442,7 @@ void DialogueDemo::dialogue_sync() {
       if (pg >= 0 && static_cast<size_t>(pg) < impl_->pages.size() && !impl_->pages[static_cast<size_t>(pg)].text.empty()) {
         const auto& page = impl_->pages[static_cast<size_t>(pg)];
         const int face = impl_->box.shown_portrait();
-        const int sp = page.speaker >= 0 ? page.speaker : face == 0 ? 0 : face == 49 ? 49 : -1;
-        log::debug("dialogue: {} (speaker {}, face {})", page.text, sp, face);
+        log::debug("dialogue: {} (speaker {}, face {})", page.text, page.speaker, face);
       }
     }
   } else {
