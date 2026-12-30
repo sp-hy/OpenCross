@@ -4,6 +4,7 @@
 //
 // Layout: the HUD is drawn on a 1280 x 960 canvas; PS1 draw coordinates map to canvas x * kPs1Px (4 per column) and y * kRowScale (960 / 216 per
 // line). Battle text goes through btext(), which picks the font slot, multiplier and shrink rule of a PS1 text style.
+#include "data/char_name.h"
 #include "game/battle/battle_view.h"
 #include "game/battle/battle_view_op.h"
 #include "game/battle/battle_view_util.h"
@@ -337,7 +338,7 @@ std::u32string BattleView::xlat(const char* jp, const char32_t* fallback) {
 }
 
 std::string BattleView::element_name(int id) {
-  if (const std::string* row = lang_tables_.sysmes((0x17u << 16) | static_cast<u32>(id), lang_); row && !row->empty()) return *row;
+  if (const std::string* row = lang_tables_.sysmes((0x17u << 16) | static_cast<u32>(id), lang_); row && !row->empty()) return data::tech_label(id, *row);
   return tables_->element_name(id);
 }
 

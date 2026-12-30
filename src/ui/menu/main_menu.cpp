@@ -105,7 +105,7 @@ std::u32string MainMenu::Impl::item_name(int id) {
 }
 
 std::u32string MainMenu::Impl::element_name(int id) {
-  if (const std::string* row = lt.sysmes((0x17u << 16) | static_cast<u32>(id), lang); row && !row->empty()) return utf32(*row);
+  if (const std::string* row = lt.sysmes((0x17u << 16) | static_cast<u32>(id), lang); row && !row->empty()) return utf32(data::tech_label(id, *row));
   return utf32(tables->element_name(id));
 }
 

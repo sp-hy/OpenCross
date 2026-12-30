@@ -54,6 +54,13 @@ bool is_default_name(int char_id, const std::u32string& name, const CharNames& n
 constexpr int kMojo = 0x1B;
 std::u32string learned_tech_name(const CharNames& names);
 
+// Razzly's three tech rows (element ids 199..201). The host sets her short name every frame (first 3 glyphs, JP 2). A row that already
+// starts with the tech glyph is shown as stored. Any other row gets the glyph and her short name; Japanese joins them directly, and the
+// other languages put a hyphen between the short name and the row. A `{RAZ%}` in the row expands to the short name. Other ids come back
+// unchanged.
+constexpr int kRazzly = 13;
+void set_razzly_prefix(const std::u32string& name, import::Lang lang);
+std::string tech_label(int element_id, std::string row);
 // Kid's name on every battle screen of scene 0x186, the fight before the party learns who she is; it replaces a typed name too.
 constexpr int kUnnamedKidScene = 0x186;
 constexpr int kKid = 1;
