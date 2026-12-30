@@ -316,10 +316,11 @@ void BattleView::update(float dt, const platform::Input& in) {
           begin_menu_entry(active_pc_);
         } else {
           // Cross in the HIT% menu: its sound plays once the PC is home.
-          if (passed >= 0) audio_.play_menu(6);
+          if (passed >= 0 && hit_extra_pending_ < 0) audio_.play_menu(6);
           // The first menu of the battle, or the PC the turn's end picked can no longer act: the window opens for this PC.
           if (active_pc_ >= 0 && active_pc_ != entry_pc_) begin_menu_entry(active_pc_);
         }
+        if (hit_extra_pending_ >= 0) run_pending_hit_extra();
       }
       bool any = false;
       for (int i = 0; i < battle::kPcSlots; ++i) any = any || can_act(i);

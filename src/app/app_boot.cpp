@@ -281,6 +281,7 @@ bool App::init_render() {
   ui.qol_interface_rows = [this] {
     if (guide.settings_rows(config)) ui.mark_changed();
   };
+  ui.qol_feature_rows = [this] { draw_menu_features(features::Menu::Qol); };
   ui.add_tab("Mods", [this] {
     bool settings_dirty = false;
     if (render::draw_mods_tab(config, mods, files, &settings_dirty)) {

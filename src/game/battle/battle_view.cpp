@@ -143,6 +143,7 @@ void BattleView::unload_scene() {
   stay_left_ = false;
   pass_pc_ = -1;
   pass_switch_ = false;
+  hit_extra_pending_ = hit_extra_pc_ = -1;
   hit_budget_ = 0;
   hit_box_ = false;
   hit_queue_.clear();

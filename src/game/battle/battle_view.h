@@ -1,4 +1,6 @@
 #pragma once
+// Lets optional integrations such as a companion host detect BattleView::chain_rows.
+#define OC_FEATURE_HIT_MENU_EXTRAS 1
 // Battle presentation: the stage, the party and enemy models, the HUD and the command menu on top of the headless battle::Battle.
 //
 // Usage:
@@ -232,6 +234,8 @@ class BattleView {
   void set_menu_options(bool cursor_memory, bool auto_accuracy) { cursor_memory_ = cursor_memory, auto_accuracy_ = auto_accuracy; }
   // Detail panel tweaks (feature kDetailedDescriptions): the element menu's description window reflows and scrolls its text.
   void set_description_options(const ui::DescriptionOptions& options) { desc_ = options; }
+  // HitMenuDefendSwap: the HIT% box also lists Defend.
+  void set_hit_menu_extras(bool on) { hit_extras_ = on; }
   // Dev: skip the intro and open a menu as soon as a PC can act (1 element grid, 2 attack chain, 3 element grid -> target selection, 4 cast an element, 5 run, 6 wipe the party).
   void debug_ui(int mode) { debug_ui_ = mode; }
   // Dev hooks that config.* can wire ([Debug] BattleCast=<element id>, BattleFx=0/1).
@@ -1669,6 +1673,12 @@ class BattleView {
   bool kb_mode_ = false;
   // Detail panel tweaks: the element menu's description window, scrolled by line.
   ui::DescriptionOptions desc_;
+  // Expanded HIT% menu: hit_extra_pending_ is the Defend (0) or Swap (1) row picked in the HIT% box (-1 none), which waits for
+  // hit_extra_pc_ to be home, where the top menu opens and runs that command.
+  bool hit_extras_ = false;
+  int hit_extra_pending_ = -1, hit_extra_pc_ = -1;
+  int chain_rows() const;
+  void run_pending_hit_extra();
   ui::ScrollText desc_text_;
   ui::ScrollKeys scroll_keys_;
   struct Tex {

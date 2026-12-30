@@ -56,6 +56,24 @@ void App::apply_audio_config() {
   if (voice_player) voice_player->set_enabled(config.voices);
 }
 
+// Only the toggled feature changes now; Mods tab edits still wait for a restart.
+void App::refresh_feature(int id) {
+  const std::vector<features::ModInput> inputs = with_mods() ? mods.feature_inputs() : std::vector<features::ModInput>{};
+  const features::Resolved now = features::resolve(inputs, config.features);
+  features.values[id] = now.values.at(id);
+  features.sources[id] = now.sources.at(id);
+}
+
+void App::set_feature_value(int id, const char* key, int value) {
+  const features::Feature* feature = features::find(features::table(), id);
+  if (!feature || !feature->section || !*feature->section) return;
+  const std::string name = std::string(feature->section) + "." + key;
+  const auto entry = std::find_if(config.features.begin(), config.features.end(), [&](const auto& each) { return each.first == name; });
+  if (entry != config.features.end()) entry->second = std::to_string(value);
+  else config.features.emplace_back(name, std::to_string(value));
+  refresh_feature(id);
+}
+
 // Art mode switch (F6, the Esc options overlay, route `art`): a pure rendering swap everywhere. Nothing is reloaded or
 // restarted - field room (title room included), battle, results, menus, shops - each part only rebuilds its art for the new mode.
 // Modded = HD art + the mod overlay: the VFS is re-pointed (hd mode + overlay) and HD <-> Modded / mod list edits force the same swap.

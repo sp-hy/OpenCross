@@ -220,6 +220,7 @@ void App::apply_frame_options() {
   if (battle_ready) battle.set_smooth_fog(config.lighting);
   if (battle_ready && world_ok)
     battle.set_menu_options(world.game_state().option(ui::opt::kCursorMemory), world.game_state().option(ui::opt::kAutoAttack));
+  if (battle_ready) battle.set_hit_menu_extras(features.enabled(features::kHitMenuDefendSwap));
   if (world_ok) mixer.set_mono(world.game_state().option(ui::opt::kMono));
   mixer.set_music_resume(config.music_resume);
   {  // Vibration Function (an option bit): the sequence tasks' motor bytes of this frame -> the gamepad (platform::Rumble)

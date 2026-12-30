@@ -64,6 +64,12 @@ void test_table() {
   }
   // The tiers: party swap is the player's, the mod UI a mod's (named in Requires by its section).
   CHECK(features::find(features::table(), "PartySwap")->player && !features::find(features::table(), "ModUi")->player);
+  const features::Resolved defaults = features::resolve({}, {});
+  const features::Feature* feature = features::find(features::table(), "HitMenuDefendSwap");
+  CHECK(feature && feature->id == features::kHitMenuDefendSwap && feature->player && std::string(feature->label) == "Expanded HIT% menu" && feature->menu == features::Menu::Qol);
+  CHECK(!defaults.enabled(features::kHitMenuDefendSwap));
+  const std::pair<std::string, std::string> on[] = {{"HitMenuDefendSwap.Enabled", "1"}};
+  CHECK(features::resolve({}, on).enabled(features::kHitMenuDefendSwap));
 }
 
 void test_resolve() {
