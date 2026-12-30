@@ -10,6 +10,8 @@
 #include <exception>
 #include <format>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "core/log.h"
 #include "game/disc_index.h"
@@ -24,6 +26,14 @@
 namespace oc::app {
 
 namespace {
+
+// The party's equipped healing consumables move into stock, then the stock list is handed to the results heal menu in stock order.
+void feed_results_stock(game::BattleResults& results, ui::GameState& gs, battle::Battle& fight) {
+  game::move_party_healing_consumables_to_stock(gs, fight);
+  std::vector<game::BattleResults::StockHeal> stock;
+  for (const auto& [id, qty] : game::results_healing_stock(gs)) stock.push_back({id, qty});
+  results.set_stock(std::move(stock));
+}
 
 // A movie ends on the press of any PS1 button but Start, which opens the pause screen: the d-pad, face and shoulder actions of
 // both keyboard sets, the Select key and the same pad buttons plus Back. The speed keys, triggers and stick clicks stay hotkeys.
@@ -658,7 +668,15 @@ void App::advance(const platform::Input& raw, double dt, int ticks) {
     // A versus battle has no results screen and writes nothing back.
     if (battle.finished() && versus_running) finish_versus_battle();
     else if (battle.finished() && retry_offered()) open_retry();
-    else if (battle.finished() && !(results_ok && battle.battle() && results.open(*battle.battle(), battle_scene))) finish_field_battle();
+    else if (battle.finished()) {
+      battle::Battle* fight = battle.battle_mut();
+      const int code = fight ? fight->result_code() : 0;
+      const battle::Outcome outcome = fight ? fight->outcome() : battle::Outcome::Ongoing;
+      const bool show_results = results_ok && fight && world_ok && code != 1 && code != 3 && code != 4 && battle_scene != 0x1DD && !fight->monster_party() &&
+                                (outcome == battle::Outcome::Victory || outcome == battle::Outcome::Fled || outcome == battle::Outcome::Scripted);
+      if (show_results) feed_results_stock(results, world.game_state(), *fight);
+      if (!(results_ok && fight && results.open(*fight, battle_scene))) finish_field_battle();
+    }
     return;
   }
   // Some room exits want the frame shown at the exit captured.

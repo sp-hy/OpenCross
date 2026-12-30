@@ -649,6 +649,7 @@ class Battle {
   std::vector<int> defeated_enemies() const;
   // The party records; versus side B's with side 1.
   const std::vector<PartyMember>& party(int side = 0) const { return versus_ && side == 1 ? party_b_ : party_; }
+  std::vector<PartyMember>& party_mut(int side = 0) { return versus_ && side == 1 ? party_b_ : party_; }
   const GrowthState& growth() const { return growth_; }
   // After a star-up: stats / snap / pending updated.
   const std::vector<PartyMember>& bench() const { return bench_; }

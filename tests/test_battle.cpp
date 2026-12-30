@@ -7401,8 +7401,51 @@ void test_versus_lynx_body_techs() {
   }
 }
 
+// Equipped healing consumables of the party move into stock before the results heal menu. Stock order is the slot order, and a
+// character who did not fight keeps what they have equipped.
+void test_results_stock_heal() {
+  Fixture fixture;
+  fixture.tables.elements.resize(8);
+  fixture.tables.elements[5].raw[0] = 0x10;
+  fixture.tables.elements[6].raw[0] = 0x10;
+  data::CharSet chars;
+  chars.rec.resize(save::kNumChars);
+  for (data::StatRec& record : chars.rec) record.raw[0x30] = 1;
+  fixture.tables.char_sets["char"] = chars;
+  ui::MenuRules rules;
+  rules.tables = &fixture.tables;
+  rules.pg.resize(8);
+  rules.pg[5].raw[0xA] = 0x40;
+  rules.pg[5].raw[0xB] = 0xC0;
+  rules.pg[6].raw[0xA] = 0x42;
+  rules.pg[6].raw[0xB] = 0xC0;
+  ui::GameState state;
+  state.rules = &rules;
+  battle::PartyMember& fighter = fixture.battle.party_mut()[0];
+  fighter.cells[0] = 5;
+  fighter.stack[0] = true;
+  fighter.qty[0] = 5;
+  state.slot.chars[0].grid[0] = 5;
+  state.slot.chars[0].equipped_qty[0] = 5;
+  state.slot.chars[9].grid[0] = 5;
+  state.slot.chars[9].equipped_qty[0] = 3;
+  CHECK(state.add_element(6));
+  game::move_party_healing_consumables_to_stock(state, fixture.battle);
+  CHECK_EQ(state.element_count(5), 5);
+  CHECK_EQ(state.element_count(6), 1);
+  CHECK_EQ(fighter.cells[0], 0);
+  CHECK_EQ(fighter.qty[0], 0);
+  CHECK_EQ(state.slot.chars[0].grid[0], 0);
+  CHECK_EQ(state.slot.chars[9].equipped_qty[0], 3);
+  const auto stock = game::results_healing_stock(state);
+  CHECK_EQ(stock.size(), 2u);
+  CHECK_EQ(stock[0].first, 6);
+  CHECK_EQ(stock[1].first, 5);
+}
+
 int main() {
   test_stack_restock();
+  test_results_stock_heal();
   test_gear();
   test_rng();
   test_target_cursor_order();
