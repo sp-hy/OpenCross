@@ -47,9 +47,19 @@ int dpad_heading(int mask) {
 
 }  // namespace
 
-bool FieldWorld::controls_free(bool menu_request) const {
+// Every open modal window is a plain message: no in-window choice, no number entry, no pending E1 choice.
+bool FieldWorld::plain_messages_only() const {
+  if (choice_pending_) return false;
+  if (dialogue_.is_open() && !label_ && (dialogue_.line_choice() || dialogue_.digit_entry())) return false;
+  for (const auto& window : extra_win_)
+    if (window.box && window.box->is_open() && !window.label && (window.box->line_choice() || window.box->digit_entry())) return false;
+  return true;
+}
+
+bool FieldWorld::controls_free(bool menu_request, bool through_message) const {
   if (trans_ != Trans::None || fade_ > kLockFade || jump_.active) return false;
-  if (modal_window_open()) return false;
+  const bool message_walk = through_message && modal_window_open() && plain_messages_only();
+  if (modal_window_open() && !message_walk) return false;
   // The menu button is refused while any message window is open, a frameless label included.
   if (menu_request && any_window_open()) return false;
   const u32 gflags = vm_.global_flags();
@@ -57,6 +67,7 @@ bool FieldWorld::controls_free(bool menu_request) const {
   // A mod UI that has taken a pick holds the pad (script::ModUi::holds_controls).
   if (vm_.mod_ui().shown && vm_.mod_ui().holds_controls) return false;
   if (panel_.is_open()) return false;
+  if (message_walk) return true;
   for (size_t i = 0; i < ents_.size(); ++i) {
     const script::Entity& script_ent = vm_.entity(static_cast<int>(i));
     if (script_ent.flags270 & script::flag270::kActionRunning) return false;
@@ -486,8 +497,8 @@ void FieldWorld::step_player() {
   if (pe.motion.active || !pe.placed) return;
   bool run = false;
   int heading = kNoHeading;
-  if (controls_free() && !(vm_.global_flags() & script::gflag::kFormationHold)) {
-    const bool auto_active = debug_.auto_walk && auto_target_ >= 0 && tick_count_ < static_cast<u64>(debug_.action_tick);
+  if (controls_free(false, true) && !(vm_.global_flags() & script::gflag::kFormationHold)) {
+    const bool auto_active = debug_.auto_walk && controls_free() && auto_target_ >= 0 && tick_count_ < static_cast<u64>(debug_.action_tick);
     if (auto_active) {
       const ActorPose& pose = pe.actor.current();
       const ActorPose& target_pose = ents_[static_cast<size_t>(auto_target_)].actor.current();
@@ -520,7 +531,7 @@ void FieldWorld::step_player() {
   }
   // A scripted move (MOVE / WALK_TO with a heading) can leave the leader off the walk mesh; once the player has the controls
   // back, put it on the nearest walkable spot instead of freezing it there.
-  if (controls_free() && heading != kNoHeading && !view_.walk().empty() && !pe.actor.noclip) {
+  if (controls_free(false, true) && heading != kNoHeading && !view_.walk().empty() && !pe.actor.noclip) {
     const WalkMesh& mesh = view_.walk();
     const ActorPose& cp = pe.actor.current();
     if (pe.actor.triangle() < 0 || !mesh.contains(pe.actor.triangle(), cp.x, cp.z)) {
@@ -543,9 +554,9 @@ void FieldWorld::step_player() {
   lead_start_facing_ = pe.actor.facing();
   lead_start_valid_ = true;
   // Pad control re-selects the clip every tick.
-  if (controls_free() && !pe.motion.active) pe.actor.clear_play();
+  if (controls_free(false, true) && !pe.motion.active) pe.actor.clear_play();
   // Right stick: turn on the spot.
-  if (controls_free() && heading == kNoHeading && input_.pad_rstick && !pe.motion.active)
+  if (controls_free(false, true) && heading == kNoHeading && input_.pad_rstick && !pe.motion.active)
     pe.actor.set_facing(static_cast<int>(std::lround(std::atan2(input_.pad_ry, -input_.pad_rx) * kUnitsPerRad)) & 0xFFF);
   pe.actor.force_run = (vm_.global_flags() & script::gflag::kForceRun) != 0;
   // Cheat: run speed x2 is two pad steps of the normal length, each probed, slid and tested against the solids, so the leader walks

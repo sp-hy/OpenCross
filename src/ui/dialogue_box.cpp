@@ -1492,6 +1492,7 @@ int DialogueDemo::picking_line() const { return impl_->box.picking_line(); }
 int DialogueDemo::progress() const { return impl_->box.page_index() * 0x10000 + static_cast<int>(impl_->box.typewriter().visible()); }
 bool DialogueDemo::page_typed() const { return impl_->box.typewriter().waiting_for_input(); }
 bool DialogueDemo::digit_entry() const { return impl_->box.digit_entry(); }
+bool DialogueDemo::line_choice() const { return impl_->box.line_choice(); }
 bool DialogueDemo::auto_advance_due(float scale) const { return impl_->box.auto_advance_due(scale); }
 void DialogueDemo::move_digit(int step, int shift) {
   impl_->box.move_digit(step, shift);
