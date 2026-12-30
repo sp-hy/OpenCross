@@ -64,6 +64,12 @@ void test_table() {
   }
   // The tiers: party swap is the player's, the mod UI a mod's (named in Requires by its section).
   CHECK(features::find(features::table(), "PartySwap")->player && !features::find(features::table(), "ModUi")->player);
+  const features::Resolved defaults = features::resolve({}, {});
+  const features::Feature* feature = features::find(features::table(), "DefaultNamesOnly");
+  CHECK(feature && feature->id == features::kDefaultNamesOnly && feature->player && std::string(feature->label) == "Default names only" && feature->menu == features::Menu::Qol);
+  CHECK(!defaults.enabled(features::kDefaultNamesOnly));
+  const std::pair<std::string, std::string> on[] = {{"DefaultNamesOnly.Enabled", "1"}};
+  CHECK(features::resolve({}, on).enabled(features::kDefaultNamesOnly));
 }
 
 void test_resolve() {

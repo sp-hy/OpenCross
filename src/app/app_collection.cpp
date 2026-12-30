@@ -106,6 +106,34 @@ void App::update_opencross_menu() {
   update_records_info();
 }
 
+void App::draw_menu_features(features::Menu menu) {
+  using render::ImGuiLayer;
+  ImGuiLayer::section("Added settings");
+  for (const features::Feature& feature : features::table()) {
+    if (!feature.player || feature.menu != menu || feature.settings.empty()) continue;
+    ImGui::PushID(feature.id);
+    const features::Setting& first = feature.settings.front();
+    bool on = features.enabled(feature.id);
+    if (ImGui::Checkbox(feature.label, &on)) {
+      set_feature_value(feature.id, first.key, on ? 1 : 0);
+      ui.mark_changed();
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort) && feature.about && *feature.about) ImGui::SetTooltip("%s", feature.about);
+    // Further on / off settings sit indented under their feature.
+    for (const features::Setting& setting : feature.settings.subspan(1)) {
+      if (setting.min != 0 || setting.max != 1) continue;
+      bool set = features.value(feature.id, setting.key) != 0;
+      ImGui::Indent();
+      if (ImGui::Checkbox(setting.label, &set)) {
+        set_feature_value(feature.id, setting.key, set ? 1 : 0);
+        ui.mark_changed();
+      }
+      ImGui::Unindent();
+    }
+    ImGui::PopID();
+  }
+}
+
 void App::opencross_menu_row() {
   using render::ImGuiLayer;
   ImGuiLayer::row("OpenCross menu", "Adds the OpenCross row to the main menu, above Save/Load. Chronicle: every enemy you have met, its stats "
