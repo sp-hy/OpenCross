@@ -387,6 +387,17 @@ void test_char_names() {
   names.lang = import::Lang::En;
   CHECK(data::learned_tech_name(names) == U"Mojoy");
 
+  const std::string glyph = "\xCE\xB2";
+  data::set_razzly_prefix(U"Razzly", import::Lang::En);
+  CHECK(data::tech_label(199, "Star") == glyph + "Raz-Star");
+  CHECK(data::tech_label(201, glyph + "Raz-Flower") == glyph + "Raz-Flower");
+  CHECK(data::tech_label(200, "{RAZ%}-Heart") == glyph + "Raz-Heart");
+  CHECK(data::tech_label(198, "Star") == "Star");
+  data::set_razzly_prefix(U"ラズリー", import::Lang::Jp);
+  CHECK(data::tech_label(199, "{RAZ%}スター") == glyph + "ラズスター");
+  CHECK(data::tech_label(199, "スター") == glyph + "スター");
+  data::set_razzly_prefix(U"", import::Lang::En);
+
   CHECK(data::line_speaker(0, true) == 0x31);
   CHECK(data::line_speaker(0, false) == 0);
   CHECK(data::line_speaker(7, true) == 7);

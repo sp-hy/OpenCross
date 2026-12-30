@@ -11,6 +11,7 @@
 #include "core/features.h"
 #include "core/log.h"
 #include "data/char_name.h"
+#include "import/text.h"
 #include "data/table_rows.h"
 #include "game/field_world_internal.h"
 #include "game/new_game_plus.h"
@@ -882,9 +883,17 @@ void FieldWorld::restore_vars() {
   sync_party();
   // The defeated-monster cache is not in the save: it starts empty after every load.
   defeated_ = {};
+  // The slot block belongs to the world of the room before the saved one, else to the saved room's world.
+  const auto room_world = [](int room_id) {
+    const char* stem = import::room_name_for_id(room_id);
+    return stem ? world_code(stem) : 0;
+  };
+  slot_block_world_ = room_world(vm_.var(0x08));
+  if (slot_block_world_ == 0) slot_block_world_ = room_world(sl.location());
 }
 
 void FieldWorld::reset_for_new_game() {
+  slot_block_world_ = 0;
   // Variables 0..0x3CF = 0; 0x3D0..0x3FE come from the new game's state (var
   // 0x3D2 = 0x3F; game/new_game.h) - zeros only for a state that never had them.
   for (u16 id = 0; id < 0x3D0; id += 2) vm_.set_var(id, 0);

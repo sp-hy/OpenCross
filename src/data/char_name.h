@@ -1,4 +1,6 @@
 #pragma once
+// Lets optional integrations such as a companion host detect the Razzly tech labels.
+#define OC_FEATURE_RAZZLY_TECH_LABELS 1
 // The naming rule of the playable characters, one function for every screen. Serge (id 0) in Lynx's body reads as Lynx in battle and in the
 // menus whatever his typed name; in field text he does too, unless a script set global flag 16. A name token that names him directly and the
 // Dopple list use his own name, and every other character keeps its own name whatever its body.
@@ -54,6 +56,12 @@ bool is_default_name(int char_id, const std::u32string& name, const CharNames& n
 constexpr int kMojo = 0x1B;
 std::u32string learned_tech_name(const CharNames& names);
 
+// Razzly's three tech rows (element ids 199..201) get the tech glyph and, outside JP, her short name prefix ("Raz-"). The host sets her
+// short name (first 3 glyphs, JP 2) every frame; every screen that shows an element name runs the row through tech_label. Other ids come
+// back unchanged.
+constexpr int kRazzly = 13;
+void set_razzly_prefix(const std::u32string& name, import::Lang lang);
+std::string tech_label(int element_id, std::string row);
 // Kid's name on every battle screen of scene 0x186, the fight before the party learns who she is; it replaces a typed name too.
 constexpr int kUnnamedKidScene = 0x186;
 constexpr int kKid = 1;

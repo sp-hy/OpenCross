@@ -126,6 +126,9 @@ battle::PartyMember party_member_from_state(const data::GameTables& tables, cons
     // Grid: the saved element per cell, open exactly where the saved masks open it (what the menu shows).
     member.cells.fill(0);
     member.unlocked.fill(false);
+    // The table kit's consumable stacks go with its cells.
+    member.qty.fill(0);
+    member.stack.fill(false);
     for (int row = 0; row < ui::GameState::kRows; ++row)
       for (int col = 0; col < ui::GameState::kCols; ++col) {
         const size_t cell = static_cast<size_t>(row * ui::GameState::kCols + col);
@@ -137,7 +140,8 @@ battle::PartyMember party_member_from_state(const data::GameTables& tables, cons
       for (int col = 0; col < ui::GameState::kCols; ++col) {
         const size_t cell = static_cast<size_t>(row * ui::GameState::kCols + col);
         if (cell < member.qty.size() && (member.cells[cell] & 0x3FFF) != 0 && (member.cells[cell] & 0x3FFF) < tables.elements.size() && (tables.elements[member.cells[cell] & 0x3FFF].flags0() & 0x10)) {
-          member.qty[cell] = static_cast<u8>(gs.cell_count(char_id, row, col));
+          // Battle-available copies: equipped on the grid, capped at 5 (stock tops up via restock_element_stacks).
+          member.qty[cell] = static_cast<u8>(std::min(5, gs.cell_count(char_id, row, col)));
           member.stack[cell] = true;
         }
       }
@@ -258,6 +262,11 @@ void restock_stacks(ui::GameState& gs, const data::GameTables& tables, save::Sav
   }
 }
 }  // namespace
+
+void restock_element_stacks(ui::GameState& gs, const data::GameTables& tables) {
+  for (int char_id = 0; char_id < static_cast<int>(gs.slot.chars.size()); ++char_id)
+    if (gs.slot.is_character(char_id) && gs.slot.recruited(char_id)) restock_stacks(gs, tables, gs.slot.chars[static_cast<size_t>(char_id)]);
+}
 
 BattleSummary apply_battle_result(ui::GameState& gs, const data::GameTables& tables, const battle::Battle& finished_battle, int* progress) {
   BattleSummary sum;

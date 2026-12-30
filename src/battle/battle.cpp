@@ -192,6 +192,14 @@ PartyMember make_party_member(const data::GameTables& tables, int char_id, int s
   unlock_starting_kit(member);
   member.eq = equip_of(tables, rec);
   unlock_grid(member, tables, star);
+  // Consumable stacks (flags0 bit 0x10): battle-available copies, capped at 5; table kits start full.
+  for (size_t cell = 0; cell < member.cells.size(); ++cell) {
+    const int id = member.cells[cell] & 0x3FFF;
+    if (id <= 0 || id >= static_cast<int>(tables.elements.size())) continue;
+    if ((tables.elements[static_cast<size_t>(id)].flags0() & 0x10) == 0) continue;
+    member.stack[cell] = true;
+    if (member.qty[cell] == 0) member.qty[cell] = 5;
+  }
   GameRng prng(0x5EED0000u + static_cast<u32>(char_id) * 977u);
   member.pending[0] = next_pending_hp(prng, member.stat[0], member.lv99[0], star);
   for (size_t k = 1; k < 7; ++k) member.pending[k] = next_pending_stat(prng, member.stat[k], member.lv99[k], star);

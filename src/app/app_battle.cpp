@@ -68,6 +68,8 @@ FieldBattleArgs App::make_field_battle_args(const game::FieldWorld::BattleReques
     battle::GameRng rng(seed, tables.rng_table);
     battle_args.scene = battle::encounter_scene(rng, tables, rq.battle_id);
   }
+  // Consumable stacks start the fight topped up from the element stock.
+  if (tables_ok) game::restock_element_stacks(world.game_state(), tables);
   std::vector<battle::PartyMember> party;
   std::vector<int> battle_ids = world.party_chars();
   {  // Relief Charm: outside battle 0x3DD the relief member takes every battle slot holding Serge
@@ -281,6 +283,10 @@ void App::finish_field_battle(bool after_results) {
   // A monster-party fight (the Grand Slam) writes nothing back: no rewards, records, HP or Dopplegang pool.
   const bool written_back = battle.battle() && !battle.battle()->monster_party();
   const int pip_form_before = world.game_state().slot.chars[static_cast<size_t>(battle::kPipCharId)].model_id;
+  // Consume results stock before apply_battle_result restocks stacks from the inventory.
+  if (results_ok && written_back)
+    for (const game::BattleResults::StockHeal& used : results.take_stock_used())
+      for (int copy = 0; copy < used.qty; ++copy) world.game_state().take_element(used.id);
   if (written_back) {
     int progress = static_cast<int>(world.game_state().slot.growth_progress());
     game::apply_battle_result(world.game_state(), tables, *battle.battle(), &progress);

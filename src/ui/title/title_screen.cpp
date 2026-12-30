@@ -37,8 +37,8 @@ constexpr const char32_t* kPrompt[6] = {U"Press any button", U"Appuyez sur une t
 // Fade duration in seconds.
 constexpr float kFade = 0.5f;
 // The press: the title holds kPressFadeDelay frames (60 Hz), then a subtractive fade reaches black over kPressFadeFrames.
-constexpr float kPressFadeDelay = 22.0f;
-constexpr float kPressFadeFrames = 32.0f;
+constexpr float kPressFadeDelay = 10.0f;
+constexpr float kPressFadeFrames = 18.0f;
 
 // The press-start chime: three global sounds started together, one per layer.
 constexpr int kChimeSounds[3] = {59, 61, 62};

@@ -114,6 +114,17 @@ void NameEntry::press(NameKey key) {
       if (col_ < cols() - 1) ++col_, play(1);
       else in_buttons_ = true, play(1);
       break;
+    case NameKey::Start:
+      // First Start/Space focuses Confirm; the next press confirms.
+      if (!in_buttons_ || buttons_[static_cast<size_t>(button_)] != Button::Confirm) {
+        in_buttons_ = true;
+        for (int i = 0; i < static_cast<int>(buttons_.size()); ++i)
+          if (buttons_[static_cast<size_t>(i)] == Button::Confirm) button_ = i;
+        play(1);
+        break;
+      }
+      press(NameKey::Confirm);
+      break;
     case NameKey::Confirm:
       if (!in_buttons_) {
         insert(cell(row_, col_));
@@ -170,6 +181,7 @@ void NameEntry::update(const Nav& nav, float dt) {
   if (nav.l1) press(NameKey::PosLeft);
   if (nav.r1) press(NameKey::PosRight);
   if (nav.cancel) press(NameKey::Backspace);
+  if (nav.start) press(NameKey::Start);
   if (nav.confirm) press(NameKey::Confirm);
 }
 

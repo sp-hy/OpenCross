@@ -10,6 +10,8 @@
 #include <exception>
 #include <format>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "core/log.h"
 #include "game/disc_index.h"
@@ -24,6 +26,18 @@
 namespace oc::app {
 
 namespace {
+
+// The stock's healing consumables for the results heal menu's second choice.
+void feed_results_stock(game::BattleResults& results, const ui::GameState& gs) {
+  std::vector<game::BattleResults::StockHeal> stock;
+  if (gs.rules)
+    for (const int index : gs.usable_elements()) {
+      const save::ItemStack& stack = gs.slot.elements[static_cast<size_t>(index)];
+      const ui::PgRow* pg_entry = gs.rules->pg_row(stack.id);
+      if (pg_entry && pg_entry->heals() && pg_entry->heal_size() < 3) stock.push_back({static_cast<int>(stack.id), static_cast<int>(stack.qty)});
+    }
+  results.set_stock(std::move(stock));
+}
 
 // A movie ends on the press of any PS1 button but Start, which opens the pause screen: the d-pad, face and shoulder actions of
 // both keyboard sets, the Select key and the same pad buttons plus Back. The speed keys, triggers and stick clicks stay hotkeys.
@@ -658,7 +672,10 @@ void App::advance(const platform::Input& raw, double dt, int ticks) {
     // A versus battle has no results screen and writes nothing back.
     if (battle.finished() && versus_running) finish_versus_battle();
     else if (battle.finished() && retry_offered()) open_retry();
-    else if (battle.finished() && !(results_ok && battle.battle() && results.open(*battle.battle(), battle_scene))) finish_field_battle();
+    else if (battle.finished()) {
+      if (results_ok && battle.battle()) feed_results_stock(results, world.game_state());
+      if (!(results_ok && battle.battle() && results.open(*battle.battle(), battle_scene))) finish_field_battle();
+    }
     return;
   }
   // Some room exits want the frame shown at the exit captured.

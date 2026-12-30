@@ -5,7 +5,7 @@
 // "PowerUp" page (per member: the stat-up labels and the gains, or the star-up message after a boss), the gold line and
 // finally the "Spoils" page (dropped items / elements). Confirm advances member -> member -> [heal-item menu when a member
 // is hurt and the grids still hold unused healing elements] -> spoils -> exit (black fade, panels slide out).
-// The heal menu changes only party HP: the host reads it back with take_final_hp() after done() and writes it over the
+// The heal menu changes party HP (and uses stock consumables, take_stock_used()): the host reads the HP back with take_final_hp() after done() and writes it over the
 // HP that apply_battle_result stored (the HP gain of the growth is added to the current HP here, as are the heals). Both art modes draw the same btlexit-levu / btend PNGs;
 // original art only swaps the font files (small_font_*) and the portrait folder (hd/battle/face/1999). Played from the PS1 discs (no hd
 // archive) the screen is the PS1's own: battle/btend.prd's sheets at the PS1's coordinates, the battle/face portraits and the messages of
@@ -19,6 +19,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "battle/battle.h"
 #include "data/tables.h"
@@ -83,6 +84,14 @@ class BattleResults {
   // After done(): the party HP to write back, per party slot (-1 = no member). Includes the growth's HP gain and the heal menu; 0 for a
   // KO'd member (the write-back raises it to 1). Returns false (and clears) when no results screen ran since the last call.
   bool take_final_hp(std::array<int, battle::kPcSlots>& hp);
+  // Healing consumables in stock (element id, copies) that the heal menu's second choice ("Use consumables in stock too") may use. Set
+  // before open().
+  struct StockHeal {
+    int id = 0, qty = 0;
+  };
+  void set_stock(std::vector<StockHeal> stock);
+  // After done(): the stock copies the heal menu used, and clears them; the host takes them from the stock.
+  std::vector<StockHeal> take_stock_used();
   // Test hook: the heal menu's state (route assertions): -1 not offered, else the cursor (0 heal, 1 heal + stock, 2 do not heal).
   int heal_cursor() const;
 

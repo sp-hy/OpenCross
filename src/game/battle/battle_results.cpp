@@ -228,6 +228,7 @@ struct BattleResults::Impl {
   // cdrom/battle/data/menu_pg.bin
   std::vector<std::array<u8, 16>> pg;
   std::vector<Healer> healers, used;
+  std::vector<BattleResults::StockHeal> stock, stock_used;
   // cursor_mem is kept for the session.
   int cursor = 0, cursor_mem = 0;
   bool cursor_memory = false;
@@ -354,7 +355,7 @@ struct BattleResults::Impl {
     return name.empty() ? import::utf8_to_u32(tables->item_name(id)) : name;
   }
   std::u32string element_name(int id) {
-    if (const std::string* row = lt.sysmes((0x17u << 16) | static_cast<u32>(id), lang); row && !row->empty()) return import::utf8_to_u32(*row);
+    if (const std::string* row = lt.sysmes((0x17u << 16) | static_cast<u32>(id), lang); row && !row->empty()) return import::utf8_to_u32(data::tech_label(id, *row));
     return import::utf8_to_u32(tables->element_name(id));
   }
   // cmnmes: JP key -> language column; untranslated = the EN word.
@@ -884,8 +885,39 @@ struct BattleResults::Impl {
       if (done && (pg_entry[0xA] & 0x80) == 0) return;
     }
   }
-  // Both heal choices behave the same (the stock list is empty): each healer in list order, up to `count` uses, until nobody is hurt.
-  void heal_apply() {
+  // Choice 0 uses the open-cell healing elements only, choice 1 then goes on with the stock's healing consumables (smallest heal first)
+  // until nobody is hurt: each healer in list order, up to `count` uses.
+  bool stock_heals(const BattleResults::StockHeal& item) const {
+    const auto* pg_entry = pg_row(item.id);
+    return item.qty > 0 && pg_entry && ((*pg_entry)[0xB] & 0xC0) == 0xC0 && ((*pg_entry)[0xA] & 3) < 3;
+  }
+  bool stock_can_heal() const {
+    return std::any_of(stock.begin(), stock.end(), [&](const BattleResults::StockHeal& item) { return stock_heals(item); });
+  }
+  void heal_stock() {
+    std::vector<size_t> order;
+    for (size_t i = 0; i < stock.size(); ++i)
+      if (stock_heals(stock[i])) order.push_back(i);
+    std::stable_sort(order.begin(), order.end(),
+                     [&](size_t left, size_t right) { return ((*pg_row(stock[left].id))[0xA] & 3) < ((*pg_row(stock[right].id))[0xA] & 3); });
+    for (const size_t i : order) {
+      int uses = 0;
+      while (stock[i].qty > 0 && hurt_count() > 0) {
+        heal_use(stock[i].id);
+        --stock[i].qty;
+        ++uses;
+      }
+      if (uses == 0) continue;
+      used.push_back({stock[i].id, uses});
+      const auto found = std::find_if(stock_used.begin(), stock_used.end(), [&](const BattleResults::StockHeal& entry) { return entry.id == stock[i].id; });
+      if (found != stock_used.end()) found->qty += uses;
+      else stock_used.push_back({stock[i].id, uses});
+      prepare(element_name(stock[i].id) + import::utf8_to_u32(std::to_string(uses)));
+      log::info("battle results: stock consumable {} used {} time(s)", stock[i].id, uses);
+      if (hurt_count() == 0) break;
+    }
+  }
+  void heal_apply(bool with_stock) {
     used.clear();
     for (size_t i = 0; i < healers.size(); ++i) {
       int left = healers[i].count;
@@ -901,11 +933,12 @@ struct BattleResults::Impl {
       }
       if (hurt_count() == 0) break;
     }
+    if (with_stock && hurt_count() > 0) heal_stock();
   }
-  // The menu is offered when a member is hurt and a healer exists.
+  // The menu is offered when a member is hurt and a healer (or a stock consumable) exists.
   void after_powerups() {
     healers = collect_healers();
-    if (hurt_count() > 0 && !healers.empty()) {
+    if (hurt_count() > 0 && (!healers.empty() || stock_can_heal())) {
       phase = Phase::Heal;
       cursor = cursor_memory ? std::clamp(cursor_mem, 0, 2) : 0;
       log::info("battle results: heal menu offered ({} healing element(s), {} member(s) hurt)", healers.size(), hurt_count());
@@ -945,8 +978,8 @@ struct BattleResults::Impl {
         return;
       }
       if (cursor_memory) cursor_mem = cursor;
-      // 0 = "Max. healing without consumables", 1 = "Use consumables in stock too" (the stock list is empty in the retail data)
-      heal_apply();
+      // 0 = "Max. healing without consumables", 1 = "Use consumables in stock too"
+      heal_apply(cursor == 1);
       phase = Phase::Healed;
       pt = 0;
       return;
@@ -1088,6 +1121,12 @@ void BattleResults::set_filter(bool bilinear) {
   for (auto& [key, tex] : impl.hd_face) rebind(*tex);
 }
 void BattleResults::set_cursor_memory(bool on) { impl_->cursor_memory = on; }
+void BattleResults::set_stock(std::vector<StockHeal> stock) { impl_->stock = std::move(stock); }
+std::vector<BattleResults::StockHeal> BattleResults::take_stock_used() {
+  std::vector<StockHeal> out;
+  out.swap(impl_->stock_used);
+  return out;
+}
 bool BattleResults::take_final_hp(std::array<int, battle::kPcSlots>& hp) {
   Impl& impl = *impl_;
   hp.fill(-1);
@@ -1199,7 +1238,7 @@ bool BattleResults::open(const battle::Battle& finished, int scene_id) {
   impl.slide = 24.0f;
   impl.cur = 0;
   impl.star_page = impl.star_up;
-  impl.healers.clear(), impl.used.clear();
+  impl.healers.clear(), impl.used.clear(), impl.stock_used.clear();
   impl.final_ready = false;
   // The first member's gains are applied even under the star page.
   if (!impl.gain_list.empty()) impl.show_member(impl.gain_list[0]);

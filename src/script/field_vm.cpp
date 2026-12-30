@@ -580,6 +580,10 @@ void FieldVM::load(FieldScriptModule module, std::span<const u32> flag_table) {
   // An FE 50 in INIT (the world-map Continue) puts the FE 4F slot entities back on the positions and facings saved in variables
   // 0x300 + 6 * slot as soon as INIT is over.
   if (!world_continue_) return;
+  if (!world_slot_restore_) {
+    world_continue_ = false;
+    return;
+  }
   for (size_t slot = 0; slot < slot_ent_.size(); ++slot) {
     const int entity = slot_entity(slot);
     if (entity < 0 || entity >= static_cast<int>(ents_.size())) continue;

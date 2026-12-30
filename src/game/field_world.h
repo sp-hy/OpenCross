@@ -1047,7 +1047,9 @@ class FieldWorld final : public script::FieldHost {
   bool camera_override() const;
   // the 5F entity while camera_override(), else the controlled entity
   int camera_entity() const;
-  bool controls_free(bool menu_request = false) const;
+  // `through_message`: a plain message (no choice, no number entry) does not take the controls, nor does the speaker's running action.
+  bool controls_free(bool menu_request = false, bool through_message = false) const;
+  bool plain_messages_only() const;
   int pad_heading(bool& run) const;
   bool blocked_by_solids(int player, float x, float z, float old_x, float old_z);
   // a solid non-party actor whose current spot touches the controlled entity: a velocity step ending there is taken back
@@ -1097,6 +1099,8 @@ class FieldWorld final : public script::FieldHost {
   // The FE 4F slot entities' X / Z / facing into variables 0x300 + 6k, +2, +4 and the scroll into 0x330 / 0x332 (what FE 50 reads
   // back on a world-map Continue).
   void publish_slot_entities(script::FieldVM& vm);
+  // World that last published the shared world-map slot block (0 unknown, 1 Home, 2 Another).
+  int slot_block_world_ = 0;
   u32 flag_writes_seen_ = 0;
   // room stem -> script room id on the current disc, a mod room's internal id (lazy)
   std::map<std::string, int> stem_ids_;
@@ -1160,6 +1164,9 @@ class FieldWorld final : public script::FieldHost {
   bool key_caps_ = false;
   ui::DialogueDemo* window_owned_by(int ent);
   void confirm_window(ui::DialogueDemo& box, int owner);
+  void move_choice(ui::DialogueDemo& box, int delta);
+  // Ticks Cancel has been held over a modal window, and ticks until its next skip.
+  int cancel_hold_ = 0, cancel_skip_wait_ = 0;
   bool any_window_open() const;
   bool modal_window_open() const;
   void close_windows();

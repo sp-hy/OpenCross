@@ -20,7 +20,7 @@
 
 namespace oc::ui {
 
-enum class NameKey { Up, Down, Left, Right, Confirm, Backspace, PosLeft, PosRight };
+enum class NameKey { Up, Down, Left, Right, Confirm, Backspace, PosLeft, PosRight, Start };
 
 class NameEntry {
  public:

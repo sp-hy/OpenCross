@@ -6327,6 +6327,17 @@ void test_stack_restock() {
   serge.equipped_qty[1] = 0;
   game::apply_battle_result(state, fixture.tables, fixture.battle);
   CHECK(serge.grid[1] == 105 && serge.equipped_qty[1] == 0);
+  // Before a fight the top-up reaches every recruited character and leaves the others alone.
+  state.slot.set_recruited(0, true);
+  save::SaveChar& other = state.slot.chars[9];
+  state.slot.set_recruited(9, false);
+  other.grid[0] = 105;
+  other.equipped_qty[0] = 1;
+  for (int i = 0; i < 6; ++i) CHECK(state.add_element(105));
+  game::restock_element_stacks(state, fixture.tables);
+  CHECK_EQ(serge.equipped_qty[1], 5);
+  CHECK_EQ(other.equipped_qty[0], 1);
+  CHECK_EQ(state.element_count(105), 1);
 }
 
 // A PC summon (record byte 0 bit 0x40) is usable only while every non-empty ring slot holds its colour and a star is left; the cast

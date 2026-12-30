@@ -47,6 +47,9 @@ class Sfx {
   // Field teardown (every room change): every sound ends except the C6 slots `keep_slots` (bits 8..15, FE 29 of the room being
   // left) that play a global (effect00) sound; the sounds whose last start was a room (yos1) sound end since their bank goes away.
   virtual void leave_room(u32 /*keep_slots*/) { stop_all(); }
+  // Overlay menu sound: the menus use mask 0x40 (the field and battle exit 1, the battle 0x800000); the running sounds of the same
+  // mask are evicted first, so a new cursor sound cuts the last.
+  virtual void play_menu(int /*id*/, u32 /*mask*/ = 0x40) {}
 };
 
 // Default implementation: logs the first few requests, plays nothing.
@@ -123,9 +126,7 @@ class AkaoSfx final : public Sfx {
   // C6 PLAY_SOUNDFX: volume (low 7 bits kept), pan 0..127 (-1/absent keeps the programme's pan).
   void play(int mode, int id, int volume, int pan, int extra) override;
   void play(int id) { play(0, id, 127, -1, 0); }
-  // Overlay menu sound: the menus use mask 0x40 (the field and battle exit 1, the battle 0x800000); the running sounds of the same
-  // mask are evicted first, so a new cursor sound cuts the last.
-  void play_menu(int id, u32 mask = 0x40);
+  void play_menu(int id, u32 mask = 0x40) override;
   void play_room(int frame, int volume, int pan) override;
   void set_room(ByteSpan yos0, ByteSpan yos1) override;
   void stop_all() override;

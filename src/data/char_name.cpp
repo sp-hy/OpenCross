@@ -1,5 +1,9 @@
 #include "data/char_name.h"
 
+#include <algorithm>
+#include <mutex>
+#include <string_view>
+
 namespace oc::data {
 
 bool usable_name(const std::u32string& name, import::Lang lang) {
@@ -22,6 +26,46 @@ std::u32string own_name(int char_id, const CharNames& names, bool title) {
   if (name.empty() && names.tables) name = names.tables->default_name(char_id, names.lang);
   if (title && names.lang == import::Lang::Jp && char_id == 5) name += U"大佐";
   return name;
+}
+
+namespace {
+std::mutex razzly_mutex;
+std::string razzly_prefix;
+bool razzly_jp = false;
+}  // namespace
+
+void set_razzly_prefix(const std::u32string& name, import::Lang lang) {
+  const bool jp = lang == import::Lang::Jp;
+  const std::u32string head = name.substr(0, jp ? 2 : 3);
+  std::lock_guard<std::mutex> lock(razzly_mutex);
+  razzly_prefix = import::u32_to_utf8(head);
+  razzly_jp = jp;
+}
+
+std::string tech_label(int element_id, std::string row) {
+  constexpr int kFirstRazzlyTech = 199, kLastRazzlyTech = 201;
+  if (element_id < kFirstRazzlyTech || element_id > kLastRazzlyTech || row.empty()) return row;
+  constexpr std::string_view kGlyph = "\xCE\xB2";
+  constexpr std::string_view kNameCode = "{RAZ%}";
+  std::string prefix;
+  bool jp = false;
+  {
+    std::lock_guard<std::mutex> lock(razzly_mutex);
+    prefix = razzly_prefix;
+    jp = razzly_jp;
+  }
+  std::string rest = row.rfind(kGlyph, 0) == 0 ? row.substr(kGlyph.size()) : row;
+  // The row may still hold the name code itself: it expands to her first glyphs, as in the game's own text.
+  if (const size_t code = rest.find(kNameCode); code != std::string::npos) {
+    if (prefix.empty()) return std::string(kGlyph) + rest;
+    rest.replace(code, kNameCode.size(), prefix);
+    return std::string(kGlyph) + rest;
+  }
+  if (jp || prefix.empty()) return std::string(kGlyph) + rest;
+  const auto lower = [](char ch) { return static_cast<char>(ch >= 'A' && ch <= 'Z' ? ch + 32 : ch); };
+  const std::string want = prefix + "-";
+  const bool has_prefix = rest.size() >= want.size() && std::equal(want.begin(), want.end(), rest.begin(), [&](char a, char b) { return lower(a) == lower(b); });
+  return std::string(kGlyph) + (has_prefix ? rest : want + rest);
 }
 
 std::u32string character_name(int char_id, int body, NameContext context, bool keep_custom, const CharNames& names, bool title) {

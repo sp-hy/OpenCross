@@ -609,7 +609,11 @@ bool FieldWorld::load_room(std::string_view name, int param) {
     const auto& af = scene->attr_flags;
     // E9 / FE 7A: the owned window frames live in the save.
     if (gs_) vm_.seed_global(script::Global::WindowFrames, gs_->slot.frames);
+    // Both worlds' maps share the FE 4F slot block: FE 50 restores it only on the world map that wrote it.
+    const int map_world = world_map_code(name);
+    vm_.set_world_slot_restore(map_world == 0 || slot_block_world_ == 0 || slot_block_world_ == map_world);
     vm_.load(std::move(*mod), std::span<const u32>(af.data(), std::min<size_t>(af.size(), 256)));
+    if (map_world != 0) slot_block_world_ = map_world;
   }
   flag_writes_seen_ = 0;
   sync_flag_table();
@@ -750,6 +754,7 @@ void FieldWorld::end_of_tick(script::FieldVM& vm) {
 // Published every frame and again by capture_state(), so a save taken on the room load's own tick, before the room has run a
 // frame, holds this room's slot entities rather than the last world map's.
 void FieldWorld::publish_slot_entities(script::FieldVM& vm) {
+  if (const int map_world = world_map_code(view_.room_name())) slot_block_world_ = map_world;
   for (size_t k = 0; k < 8; ++k) {
     const int se = vm.slot_entity(k);
     if (se < 0 || se >= static_cast<int>(ents_.size())) continue;

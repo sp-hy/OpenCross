@@ -1550,6 +1550,13 @@ void test_fe50_restore() {
   CHECK_EQ(host.x, 123);
   CHECK_EQ(host.z, -45);
   CHECK_EQ(host.face, 0x400);
+  // A slot block of the other world is not restored.
+  RestoreHost skipped;
+  FieldVM other(skipped);
+  other.set_world_slot_restore(false);
+  other.load(make_module(script, {{{{0, init}}}, {{}}}));
+  CHECK(!other.world_continue());
+  CHECK(skipped.ent != 1);
 }
 
 // FE 2F clears the variables but keeps DEBUG_MODE (variable 0x34): the host's reset already sees the kept value.

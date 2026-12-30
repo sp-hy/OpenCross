@@ -29,6 +29,9 @@ int session_star(const ui::GameState& gs);
 battle::PartyMember party_member_from_state(const data::GameTables& tables, const ui::GameState& gs, int char_id,
                                             const data::CharNames* names = nullptr);
 
+// Top up every recruited character's consumable grid stacks from element stock (max 5 per cell).
+void restock_element_stacks(ui::GameState& gs, const data::GameTables& tables);
+
 // The party card a multiplayer challenge carries, for the party `party_ids` (leader first, at most 3): per member the name the menus show
 // and the Status screen's max HP, ATK, DEF, MAG and MDEF (record plus gear, GameState::stats, at most 999), and how many open grid cells
 // hold an element (ids 1..0x7F; techs do not count). Members are left out when the state has no menu rules.

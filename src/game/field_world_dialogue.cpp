@@ -52,8 +52,15 @@ void FieldWorld::confirm_window(ui::DialogueDemo& box, int owner) {
   const int before = box.chosen();
   box.confirm();
   const int line = box.chosen();
+  if (line >= 0 && line != before) sfx_out().play_menu(8);
   if (line < 0 || line == before || owner < 0 || owner >= static_cast<int>(vm_.entity_count())) return;
   vm_.entity(owner).last_choice = static_cast<u8>(line);
+}
+
+// Up / down on a window: a choice list that is up moves its cursor with the menu cursor sound.
+void FieldWorld::move_choice(ui::DialogueDemo& box, int delta) {
+  if (box.picking_line() >= 0) sfx_out().play_menu(1);
+  box.move_choice(delta);
 }
 
 bool FieldWorld::any_window_open() const {

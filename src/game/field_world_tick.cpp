@@ -652,22 +652,30 @@ void FieldWorld::update(const platform::Input& in, int ticks) {
     const audio::VoicePlayer* voice = audio::VoicePlayer::instance();
     const bool auto_ok = auto_advance_ && !panel_.is_open() && !(voice && voice->active());
     const auto auto_confirm = [&](const ui::DialogueDemo& box) { return auto_ok && box.auto_advance_due(auto_advance_scale_); };
+    // Cancel advances a plain message too; held for half a second it advances again every 3 ticks.
+    cancel_hold_ = input_.run_held ? cancel_hold_ + std::max(ticks, 1) : 0;
+    cancel_skip_wait_ = input_.run_held ? std::max(0, cancel_skip_wait_ - ticks) : 0;
+    const bool cancel_skip = cancel_hold_ >= 30 && cancel_skip_wait_ == 0;
+    if (cancel_skip) cancel_skip_wait_ = 3;
+    const bool cancel_advance = !panel_.is_open() && (cancel || cancel_skip);
+    const auto plain = [](const ui::DialogueDemo& box) { return !box.line_choice() && !box.digit_entry(); };
     if (dialogue_.is_open() && !label_) {
-      if (up) dialogue_.move_choice(-1);
-      if (down) dialogue_.move_choice(1);
+      if (up) move_choice(dialogue_, -1);
+      if (down) move_choice(dialogue_, 1);
       if (dialogue_.digit_entry() && (digit_step != 0 || digit_shift != 0)) dialogue_.move_digit(digit_step, digit_shift);
-      if (confirm || auto_confirm(dialogue_)) confirm_window(dialogue_, dialogue_owner_);
+      if (confirm || auto_confirm(dialogue_) || (cancel_advance && plain(dialogue_))) confirm_window(dialogue_, dialogue_owner_);
     }
     for (auto& window : extra_win_) {
       if (!window.box || !window.box->is_open() || window.label) continue;
-      if (up) window.box->move_choice(-1);
-      if (down) window.box->move_choice(1);
+      if (up) move_choice(*window.box, -1);
+      if (down) move_choice(*window.box, 1);
       if (window.box->digit_entry() && (digit_step != 0 || digit_shift != 0)) window.box->move_digit(digit_step, digit_shift);
-      if (confirm || auto_confirm(*window.box)) confirm_window(*window.box, window.owner);
+      if (confirm || auto_confirm(*window.box) || (cancel_advance && plain(*window.box))) confirm_window(*window.box, window.owner);
     }
     input_.action_pending = false;
-  } else if (confirm) {
-    input_.action_pending = true;
+  } else {
+    cancel_hold_ = cancel_skip_wait_ = 0;
+    if (confirm) input_.action_pending = true;
   }
   // A frameless window (flag 0x10, `label_` here) takes the button like any window, whether or not the controls are locked: its page
   // and `{mend}` waits need it. Being non-modal, it leaves the key an action as well.

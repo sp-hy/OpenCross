@@ -198,6 +198,8 @@ class FieldVM {
   int slot_entity(size_t slot) const { return slot < slot_ent_.size() && slot_ent_[slot] != 0xFF ? slot_ent_[slot] : -1; }
   // FE 50 ran since the room load (the world-map Continue).
   bool world_continue() const { return world_continue_; }
+  // False: an FE 50 in the next room's INIT restores no slot positions and the entry is no world-map Continue.
+  void set_world_slot_restore(bool on) { world_slot_restore_ = on; }
   // The entity whose script is executing (valid inside host calls).
   int current_entity() const { return ent_; }
   const VmStats& stats() const { return stats_; }
@@ -346,6 +348,7 @@ class FieldVM {
   u32 base_ = 0;
   bool yield_ = false;
   bool world_continue_ = false;
+  bool world_slot_restore_ = true;
   bool ended_ = false;
   bool run_mode_ = false;
   int budget_ = 8;

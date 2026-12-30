@@ -137,6 +137,17 @@ void test_name_entry() {
     ok_entry.press(ui::NameKey::Confirm);
     CHECK(ok_entry.done() && ok_entry.result() == U"Serge");
   }
+  // Start focuses Confirm; a second Start accepts the name.
+  {
+    ui::NameEntry start_entry;
+    start_entry.begin(latin_setup());
+    start_entry.press(ui::NameKey::Confirm);
+    CHECK(!start_entry.in_buttons());
+    start_entry.press(ui::NameKey::Start);
+    CHECK(start_entry.in_buttons() && start_entry.button() == ui::NameEntry::Button::Confirm && !start_entry.done());
+    start_entry.press(ui::NameKey::Start);
+    CHECK(start_entry.done() && start_entry.result() == U"Serge");
+  }
   // Right at the last column leaves the grid; Change Name returns to the cell it left.
   entry.press(ui::NameKey::Down);
   entry.press(ui::NameKey::Confirm);
