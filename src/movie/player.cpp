@@ -128,6 +128,18 @@ void Player::close(bool keep_frame, bool fade) {
   finished_ = true;
 }
 
+bool Player::copy_frame_rgba(std::vector<u8>& out, u32& w, u32& h) const {
+  // CrossWalk asset workers must not touch current_ without the handoff lock — update() moves frames in.
+  std::lock_guard lk(mu_);
+  if (current_.rgba.empty() || width_ == 0 || height_ == 0) return false;
+  const size_t need = static_cast<size_t>(width_) * static_cast<size_t>(height_) * 4u;
+  if (current_.rgba.size() < need) return false;
+  out = current_.rgba;
+  w = width_;
+  h = height_;
+  return true;
+}
+
 void Player::skip() {
   if (!dec_) return;
   stop_ = true;

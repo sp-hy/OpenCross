@@ -138,6 +138,8 @@ void BattleView::unload_scene() {
   script_actor_ = -1;
   engaged_ = engage_arrive_ = engaged_after_cast_ = false;
   engaged_target_ = -1;
+  companion_retarget_ = -1;
+  companion_sx_ok_.fill(false);
   engage_interrupted_ = false;
   stay_unit_ = stay_target_ = -1;
   stay_left_ = false;
@@ -155,6 +157,8 @@ void BattleView::unload_scene() {
   menu_face_pc_ = tgt_face_unit_ = -2;
   last_actor_ = -1;
   last_kind_ = battle::Command::Kind::Attack;
+  last_cell_ = -1;
+  last_element_id_ = -1;
   script_stream_.clear();
   script_prev_vt_ = 0;
   script_gap_ = -1;
@@ -756,7 +760,7 @@ bool BattleView::finish_start() {
   // Consumed by the first idle command-camera pass.
   fx_screen_menu_clear_ = true;
   unplaced_.fill(false);
-  active_pc_ = -1;
+  assign_active_pc(-1);
   entry_pc_ = -1;
   entry_live_ = -1;
   entry_ready_ = turn_open_ = entry_chime_ = false;

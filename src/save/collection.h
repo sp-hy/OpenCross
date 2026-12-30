@@ -8,6 +8,9 @@
 //   if (c.mark_enemy(id, Collection::kEnemyMet)) c.save();
 #include <filesystem>
 #include <map>
+#include <string>
+#include <string_view>
+#include <vector>
 
 #include "core/types.h"
 #include "save/cc_save.h"
@@ -48,6 +51,11 @@ class Collection {
   bool enemy_loot(int monster_id, int slot) const { return slot >= 0 && slot < 4 && (enemy_flags(monster_id) & loot_flag(slot)) != 0; }
   // ORs `flags` into the record's byte; true when that changed it.
   bool mark_enemy(int monster_id, u8 flags);
+  // Places where this monster was encountered. Payload is repeated u16 id, u16 utf8 length, bytes.
+  static constexpr u32 kEnemyPlaceChunk = collection_tag("ELPL");
+  std::vector<std::string> enemy_places(int monster_id) const;
+  // Appends `place` if this monster has not already been met there. True when the chunk changed.
+  bool mark_enemy_place(int monster_id, std::string_view place);
 
   // The "ever had" chunks: one byte per id, bit kHad once some save of the player had it. CHAR: the character ids recruited (0..43);
   // ELEM: the element ids held in the stock or in a recruited character's grid (1..0x7F); KEYI: the key item ids held (1..64).

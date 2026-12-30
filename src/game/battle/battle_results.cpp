@@ -141,6 +141,7 @@ struct BattleResults::Impl {
     bool present = false;
     // The portrait strip's number: the body up to Lynx's, else the character (data::menu_form).
     int portrait = 0;
+    int char_id = -1;
     std::u32string name;
     int hp = 0, max_hp = 0;
     std::array<int, 7> stat{}, gain{};
@@ -155,6 +156,8 @@ struct BattleResults::Impl {
     std::array<u16, data::kGridCells> unit_cells{};
     std::array<bool, data::kGridCells> open{};
   };
+  // Bench / inactive recruits with growth (star-up or SharedGrowth) — not drawn by retail UI; CrossWalk lists them.
+  std::vector<BattleResults::CompanionRow> bench_rows;
   // One distinct healing element of the party's open grid cells: id + number of cells holding it.
   struct Healer {
     int id = 0, count = 0;
@@ -1128,6 +1131,7 @@ bool BattleResults::open(const battle::Battle& finished, int scene_id) {
     Impl::Row& row = impl.rows[i];
     row.present = unit.present;
     if (!row.present) continue;
+    row.char_id = member.char_id;
     row.portrait = data::menu_form(member.char_id, member.kind >= 0 ? member.kind : member.char_id);
     row.name = import::utf8_to_u32(member.name);
     row.hp = unit.hp;
@@ -1192,6 +1196,24 @@ bool BattleResults::open(const battle::Battle& finished, int scene_id) {
       if (const data::ItemInfo* info = impl.tables->item(word)) drop.kind = info->kind();
     }
     impl.drops.push_back(std::move(drop));
+  }
+  // Inactive / bench growth (star-up always; normal fights with SharedGrowth). Companion lists these under Inactive.
+  impl.bench_rows.clear();
+  const std::vector<battle::PartyMember>& bench = finished.bench();
+  for (size_t i = 0; i < bench.size(); ++i) {
+    CompanionRow brow;
+    brow.present = true;
+    brow.active = false;
+    brow.slot = static_cast<int>(i);
+    brow.char_id = bench[i].char_id;
+    brow.portrait = data::menu_form(bench[i].char_id, bench[i].kind >= 0 ? bench[i].kind : bench[i].char_id);
+    brow.name = bench[i].name;
+    brow.stat = bench[i].stat;
+    brow.max_hp = bench[i].stat[0];
+    brow.hp = brow.max_hp;
+    if (i < rewards.bench_gains.size()) brow.gain = rewards.bench_gains[i];
+    for (int gain : brow.gain) brow.has_gain = brow.has_gain || gain != 0;
+    if (brow.has_gain) impl.bench_rows.push_back(std::move(brow));
   }
   impl.phase = Phase::PowerUp;
   impl.age = impl.pt = impl.debounce = 0;
@@ -1314,4 +1336,65 @@ void BattleResults::finish_intro() {
 }
 BattleResults::Phase BattleResults::phase() const { return impl_->phase; }
 
+int BattleResults::companion_gold() const { return impl_->gold; }
+bool BattleResults::companion_star_up() const { return impl_->star_up; }
+bool BattleResults::companion_star_page() const { return impl_->star_page; }
+int BattleResults::companion_star() const { return impl_->star; }
+int BattleResults::companion_counter() const { return impl_->counter; }
+int BattleResults::companion_cur() const { return impl_->cur; }
+int BattleResults::companion_heal_cursor() const { return heal_cursor(); }
+std::vector<int> BattleResults::companion_gain_list() const { return impl_->gain_list; }
+
+std::array<BattleResults::CompanionRow, battle::kPcSlots> BattleResults::companion_rows() const {
+  std::array<CompanionRow, battle::kPcSlots> out{};
+  for (size_t i = 0; i < impl_->rows.size(); ++i) {
+    const Impl::Row& row = impl_->rows[i];
+    CompanionRow& dst = out[i];
+    dst.present = row.present;
+    dst.active = true;
+    dst.ko = row.ko;
+    dst.has_gain = row.has_gain;
+    dst.shown = row.shown;
+    dst.slot = static_cast<int>(i);
+    dst.char_id = row.char_id;
+    dst.portrait = row.portrait;
+    dst.name = import::u32_to_utf8(row.name);
+    dst.hp = row.hp;
+    dst.max_hp = row.max_hp;
+    dst.stat = row.stat;
+    dst.gain = row.gain;
+  }
+  return out;
+}
+
+std::vector<BattleResults::CompanionRow> BattleResults::companion_bench_rows() const { return impl_->bench_rows; }
+
+std::vector<BattleResults::CompanionDrop> BattleResults::companion_drops() const {
+  std::vector<CompanionDrop> out;
+  out.reserve(impl_->drops.size());
+  for (const Impl::Drop& drop : impl_->drops) {
+    CompanionDrop entry;
+    entry.element = drop.element;
+    entry.id = drop.id;
+    entry.colour = drop.colour;
+    entry.kind = drop.kind;
+    entry.name = import::u32_to_utf8(drop.name);
+    out.push_back(std::move(entry));
+  }
+  return out;
+}
+
+std::vector<BattleResults::CompanionHealer> BattleResults::companion_healers() const {
+  std::vector<CompanionHealer> out;
+  out.reserve(impl_->healers.size());
+  for (const Impl::Healer& h : impl_->healers) out.push_back(CompanionHealer{h.id, h.count});
+  return out;
+}
+
+std::vector<BattleResults::CompanionHealer> BattleResults::companion_used() const {
+  std::vector<CompanionHealer> out;
+  out.reserve(impl_->used.size());
+  for (const Impl::Healer& h : impl_->used) out.push_back(CompanionHealer{h.id, h.count});
+  return out;
+}
 }  // namespace oc::game

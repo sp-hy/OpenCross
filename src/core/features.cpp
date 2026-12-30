@@ -88,11 +88,18 @@ constexpr std::array<Setting, 4> kDetailedDescriptionsSettings = {{
     {"SmallText", 0, 0, 1, "Smaller font, 5 rows of text"},
 }};
 
+// CrossWalk Dual Screen Companion: off on a new install. Battle UI 0 Both / 1 Top / 2 Bottom. Dual Screen Astral FMV is its own checkbox.
+constexpr std::array<const char*, 3> kDualScreenBattleUiChoices = {"Both Screens", "Top Screen Only", "Bottom Screen Only"};
+constexpr std::array<Setting, 3> kDualScreenCompanionSettings = {{
+    {"Enabled", 0, 0, 1, "Dual-screen companion on the second display"},
+    {"BattleUi", 0, 0, 2, "Battle UI", {}, false, kDualScreenBattleUiChoices},
+    {"DualScreenAstralFmv", 0, 0, 1, "Dual Screen Astral FMV"},
+}};
 // Party swap, the party screen tweaks, the randomizer, floating text and the detail panel tweaks work on the game as shipped (addons).
 // The mod UI and model source ops have no setting: a mod's own scripts use them (and check the level first), and name them in Requires
 // (mod kits). So does the button panel: the engine's own correction of kji_b01i uses it for the story's code machine, and a mod's script
 // can use it for a code of its own.
-constexpr std::array<Feature, 9> kFeatures = {{
+constexpr std::array<Feature, 10> kFeatures = {{
     {kExtensionRange, 1, "", "Extension ops (FE C0-FE FF)", {}},
     {kPartySwap, 3, "PartySwap", "Party swap", kPartySwapSettings, true,
      "Party swapping made available almost everywhere in the game, including battles. Reserve slots set in the party select menu can "
@@ -120,6 +127,10 @@ constexpr std::array<Feature, 9> kFeatures = {{
      "exceeds the box, it becomes scrollable with the right stick or the keyboard's Page Up and Page Down. Additional toggles include: "
      "display hidden element effects, a smaller font size that allows for showing 5 lines at once, and hiding the (Consum.) tag in favor "
      "of a symbol added to the first line."},
+    {kDualScreenCompanion, 1, "DualScreenCompanion", "CrossWalk - Dual Screen Companion", kDualScreenCompanionSettings, true,
+     "Lets a dual-screen companion use the second display for menus, Battle UI, and Dual Screen Astral FMV. Off, CrossWalk only waits "
+     "for a companion's power button and changes nothing in the game. Top-screen HUD hide and Astral dual FMV run only while this "
+     "feature is on and a companion is connected."},
 }};
 
 std::string_view trim(std::string_view text) {

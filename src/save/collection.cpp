@@ -47,6 +47,46 @@ bool Collection::mark_enemy(int monster_id, u8 flags) {
   return true;
 }
 
+namespace {
+
+u16 rd16(const Bytes& bytes, size_t offset) {
+  return static_cast<u16>(bytes[offset] | (static_cast<u16>(bytes[offset + 1]) << 8));
+}
+
+void put16(Bytes& bytes, u16 value) {
+  bytes.push_back(static_cast<u8>(value));
+  bytes.push_back(static_cast<u8>(value >> 8));
+}
+
+}  // namespace
+
+std::vector<std::string> Collection::enemy_places(int monster_id) const {
+  std::vector<std::string> out;
+  const Bytes* places = chunk(kEnemyPlaceChunk);
+  if (!places || monster_id < 0) return out;
+  size_t at = 0;
+  while (at + 4 <= places->size()) {
+    const int id = rd16(*places, at);
+    const u16 len = rd16(*places, at + 2);
+    at += 4;
+    if (at + len > places->size()) break;
+    if (id == monster_id) out.emplace_back(reinterpret_cast<const char*>(places->data() + at), len);
+    at += len;
+  }
+  return out;
+}
+
+bool Collection::mark_enemy_place(int monster_id, std::string_view place) {
+  if (monster_id < 0 || monster_id >= kMaxEnemies || place.empty() || place.size() > 0xFFFF) return false;
+  for (const std::string& known : enemy_places(monster_id))
+    if (known == place) return false;
+  Bytes& places = chunks_[kEnemyPlaceChunk];
+  put16(places, static_cast<u16>(monster_id));
+  put16(places, static_cast<u16>(place.size()));
+  places.insert(places.end(), place.begin(), place.end());
+  return true;
+}
+
 u8 Collection::had_flags(u32 chunk_tag, int id) const {
   const Bytes* bytes = chunk(chunk_tag);
   if (!bytes || id < 0 || static_cast<size_t>(id) >= bytes->size()) return 0;

@@ -96,6 +96,7 @@ int App::init(int argc, char** argv) {
   init_control();
   init_debug_tab();
   init_multiplayer();
+  init_crosswalk();
   return 0;
 }
 
@@ -292,6 +293,8 @@ bool App::init_render() {
     }
     // The randomizer follows its settings at once.
     if (settings_dirty) update_randomizer();
+    // CrossWalk follows its settings at once too.
+    if (settings_dirty) crosswalk_refresh(features::kDualScreenCompanion);
   }, 30);
   ui.add_tab("Cheats", [this] {
     if (game::draw_cheats_tab(config)) ui.mark_changed();

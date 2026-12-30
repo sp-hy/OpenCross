@@ -19,6 +19,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "battle/battle.h"
 #include "data/tables.h"
@@ -85,6 +86,49 @@ class BattleResults {
   bool take_final_hp(std::array<int, battle::kPcSlots>& hp);
   // Test hook: the heal menu's state (route assertions): -1 not offered, else the cursor (0 heal, 1 heal + stock, 2 do not heal).
   int heal_cursor() const;
+
+  // CrossWalk companion read-only mirrors (deep copies; empty when inactive).
+  struct CompanionRow {
+    bool present = false;
+    // false = bench / inactive recruit with growth
+    bool active = true;
+    bool ko = false;
+    bool has_gain = false;
+    bool shown = false;
+    // party 0..2, or bench index when !active
+    int slot = -1;
+    int char_id = -1;
+    int portrait = 0;
+    std::string name;
+    int hp = 0;
+    int max_hp = 0;
+    std::array<int, 7> stat{};
+    std::array<int, 7> gain{};
+  };
+  struct CompanionDrop {
+    bool element = false;
+    int id = 0;
+    int colour = -1;
+    int kind = 0;
+    std::string name;
+  };
+  struct CompanionHealer {
+    int id = 0;
+    int count = 0;
+  };
+  int companion_gold() const;
+  bool companion_star_up() const;
+  bool companion_star_page() const;
+  int companion_star() const;
+  int companion_counter() const;
+  int companion_cur() const;
+  int companion_heal_cursor() const;
+  std::vector<int> companion_gain_list() const;
+  std::array<CompanionRow, battle::kPcSlots> companion_rows() const;
+  std::vector<CompanionRow> companion_bench_rows() const;
+  std::vector<CompanionDrop> companion_drops() const;
+  std::vector<CompanionHealer> companion_healers() const;
+  std::vector<CompanionHealer> companion_used() const;
 
   // Timing in 60 Hz ticks: fade-in 0x3C, settle 3 + 4 frames, input debounce 0x10, exit fade to black 0x1E.
   static constexpr int kFadeIn = 60, kSettle = 7, kDebounce = 16, kExit = 30, kAutoHold = 180;

@@ -94,7 +94,10 @@ class Player {
   double clock() const { return clock_; }
   // Index of the frame on screen, and a CPU copy of it.
   u64 frame_index() const { return shown_; }
+  // Game-thread only (points at current_). Prefer copy_frame_rgba from other threads.
   const std::vector<u8>& frame_rgba() const { return current_.rgba; }
+  // Thread-safe snapshot for CrossWalk HTTP workers (locks decoder handoff mutex).
+  bool copy_frame_rgba(std::vector<u8>& out, u32& w, u32& h) const;
   const std::string& member() const { return member_; }
 
  private:
@@ -150,7 +153,7 @@ class Player {
   // Worker -> main handoff.
   std::unique_ptr<Decoder> dec_;
   std::thread thread_;
-  std::mutex mu_;
+  mutable std::mutex mu_;
   std::deque<VideoFrame> ready_;
   std::atomic<bool> stop_{false}, dec_done_{false};
   // pushed_audio_: frames handed to the mixer; audio_done_: decoder drained and every sample pushed; apend_ (worker-only): decoded

@@ -198,6 +198,17 @@ The guide overlay (QoL tab, Interface; architecture.md section 7). Off by defaul
 | `Enabled` | 0 | bool | Shows the Guide row in the settings and lets `` ` `` (pad LB + RB) show the overlay. Ticking the box in the settings reads the guide list from the site again; otherwise the cached list is used. Turning it off closes the overlay and the browser. |
 | `Url` | empty | address | The guide the overlay shows: the address of a guide in the game's GameFAQs list. Empty: none picked (the overlay says so). Picking one in the Guide row downloads it unless the cache already has it; a cached guide is never downloaded again. |
 
+### 2.6.3 `[CrossWalk]`
+
+The CrossWalk companion host (`crosswalk.md`). The feature itself is `[Features] DualScreenCompanion.Enabled`.
+
+| Key | Default | Values / clamp | Meaning |
+|---|---|---|---|
+| `Enabled` | 0 | bool | Opens the listener in a `--config` run too. A run with the player's ini always listens. |
+| `Port` | 18766 | 1..65535 | The loopback port. |
+| `IntervalMs` | 250 | 50..10000 | How often the snapshot is published, in milliseconds. |
+| `DualScreenHandshake` | 0 | bool | Set by the first power-on from a companion, which also turns `DualScreenAstralFmv` on. Later power-ons leave that setting alone. |
+
 ### 2.7 `[Debug]`
 
 Developer and automation switches, read once at boot (except `Log` and `Panels`, see section 4). Keys marked "conditional" are written only when set (non-empty / non-zero).

@@ -64,6 +64,15 @@ void test_table() {
   }
   // The tiers: party swap is the player's, the mod UI a mod's (named in Requires by its section).
   CHECK(features::find(features::table(), "PartySwap")->player && !features::find(features::table(), "ModUi")->player);
+  const features::Resolved defaults = features::resolve({}, {});
+  const features::Feature* dual = features::find(features::table(), "DualScreenCompanion");
+  CHECK(dual && dual->player && dual->label && std::string(dual->label) == "CrossWalk - Dual Screen Companion");
+  CHECK(dual && dual->settings.size() == 3 && std::string(dual->settings[0].key) == "Enabled" && dual->settings[0].def == 0);
+  CHECK(dual && std::string(dual->settings[1].key) == "BattleUi" && dual->settings[1].def == 0 && dual->settings[1].choices.size() == 3);
+  CHECK(dual && std::string(dual->settings[2].key) == "DualScreenAstralFmv" && dual->settings[2].def == 0);
+  CHECK(dual && !defaults.enabled(features::kDualScreenCompanion));
+  CHECK(dual && defaults.value(features::kDualScreenCompanion, "BattleUi") == 0);
+  CHECK(dual && defaults.value(features::kDualScreenCompanion, "DualScreenAstralFmv") == 0);
 }
 
 void test_resolve() {

@@ -631,6 +631,8 @@ class Battle {
   const Unit& unit(int index) const { return units_[static_cast<size_t>(index)]; }
   Unit& unit_mut(int index) { return units_[static_cast<size_t>(index)]; }
   const std::array<int, 3>& ring() const { return ring_; }
+  // Magnify / Diminish timed field (low 2 bits): 0 = none, 1 = diminish (½), 2 = magnify (1.5×).
+  int field_state() const { return field_state_; }
   // Dev: replaces the field ring (colour indices 0..5, kRingAllColours or -1 per slot).
   void set_ring(const std::array<int, 3>& ring) {
     ring_ = ring;

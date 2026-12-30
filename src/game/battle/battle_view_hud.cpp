@@ -784,7 +784,33 @@ void BattleView::build_hud() {
   if (!casting) cast_began_ = -1;
   else if (cast_began_ < 0) cast_began_ = frame_count_;
   if (free_cam().hide_overlays() || hud_hidden_ || (select_held_ && casting)) ops_.clear();
-  else if (autohide_cast_ && casting) keep_cast_header();
+  else if (hide_battle_ui_) {
+    // CrossWalk Battle UI Bottom Screen Only: strip battle
+    // menus/panels/HP. Keep cast element plates during Cast/Release. Floating text is drawn
+    // outside ops_. Camera tooltips: keep the target cursor / cam-hint ops when the target ring
+    // is open (grp already set on those draws). In-battle dialog (script E0 window) still shows.
+    if (casting) {
+      keep_cast_header();
+    } else if (ui_ == Ui::Target) {
+      // Drop party panels / command box / FE. Keep target cursors (grp 2) and the NORMAL/DYNAMIC camera hint
+      // (grp 1, shift 0). Party panels are also grp 1 but carry the right-edge shift.
+      std::vector<Op> keep;
+      for (Op& op : ops_) {
+        if (op.grp == 2 || (op.grp == 1 && op.shift == 0.0f)) keep.push_back(std::move(op));
+      }
+      ops_ = std::move(keep);
+    } else if (ui_ == Ui::Top) {
+      // Bottom-only UI owns the command list. Keep the top-right headline (Attack / Element / Run Away, …).
+      std::vector<Op> keep;
+      for (Op& op : ops_) {
+        if (op.grp == 1 && op.shift == 0.0f) keep.push_back(std::move(op));
+      }
+      ops_ = std::move(keep);
+    } else {
+      ops_.clear();
+    }
+    build_script_msg();
+  } else if (autohide_cast_ && casting) keep_cast_header();
   if (dbg_.overlay) build_camera_overlay();
 }
 

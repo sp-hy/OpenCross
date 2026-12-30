@@ -14,21 +14,26 @@
 //   app_feedback.cpp  the encounter feed-back / damage-jolt pass over the scene target
 //   app_multiplayer.cpp  multiplayer presence and chat: the connection, the local player's state, remote parties, chat and labels
 //   app_achievements.cpp OpenCross's own achievements: the profile file, the tab, the per-frame feed and the unlock popup
+//   app_crosswalk.cpp CrossWalk local companion HTTP+SSE (Protocol v1)
 // The members stand in the order the objects are created; destruction runs in reverse, so every GPU resource goes before ctx and
 // the voice player before the mixer.
 #include <algorithm>
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdio>
 #include <filesystem>
 #include <functional>
+#include <future>
 #include <iosfwd>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <cstdint>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -62,6 +67,7 @@
 #include "import/disc/drive_source.h"
 #include "import/text.h"
 #include "movie/player.h"
+#include "crosswalk/server.h"
 #include "net/multiplayer_client.h"
 #include "platform/config.h"
 #include "platform/pad_remap.h"
@@ -346,10 +352,35 @@ class App {
   void give_music_back();
   // A theatre movie ended or was skipped: back to the page.
   void end_theatre();
+  // Dual Screen Astral FMV: the top screen plays the first part of the movie and the companion the rest.
+  void astral_lab_play(const ::oc::crosswalk::ElementCommand& cmd);
+  void astral_lab_configure(const ::oc::crosswalk::ElementCommand& cmd);
+  void astral_lab_pause();
+  void astral_lab_stop();
+  void astral_lab_tick();
+  void end_astral_lab();
+  void astral_begin_live_if_hanyo();
+  void astral_end_live();
+  bool astral_session_on() const;
   ui::ExtrasCatalog extras_catalog;
   ExtrasPlayer extras_player;
   // The page's music replaced the field's; a theatre movie plays (movie_open is set too).
   bool extras_music = false, theatre_open = false;
+  // Astral FMV session. One decoder runs throughout: past the handoff the top screen draws nothing and the audio goes on.
+  // astral_live_dual marks the field's own Opassa Beach movie, which still ends through end_movie.
+  bool astral_lab_open = false;
+  bool astral_lab_paused = false;
+  bool astral_lab_pending = false;
+  bool astral_live_dual = false;
+  bool astral_lab_fade_both = true;
+  bool astral_lab_dual_screen = true;
+  int astral_lab_offset_hundredths = 0;
+  int astral_lab_transition_ms = 0;
+  int astral_lab_fade_ms = 600;
+  double astral_lab_handoff_sec = 8.0;
+  std::string astral_lab_movie = "b08hanyo";
+  std::chrono::steady_clock::time_point astral_lab_start_at{};
+  bool astral_lab_blank_top() const;
   // The set's state for `ticks` ticks of play: the battle's begun actions, forges, the room samples; unlocks go to the file and the popup.
   void update_oc_achievements(int ticks);
   // The unlock popup, inside the ImGui frame.
@@ -495,6 +526,28 @@ class App {
   void scene_extent(float w, float h, u32& tw, u32& th) const;
   void draw_scene_copy(const SceneFrame& sf, const render::Frame& target, const render::TexRef& scene);
 
+  // ---- app_crosswalk.cpp ------------------------------------------------------------------------------------------------------
+  // Local companion (Protocol v1). A failure to start or update leaves the game unchanged.
+  void init_crosswalk();
+  void update_crosswalk(int ticks);
+  void shutdown_crosswalk();
+  // Dual Screen Companion Feature: off, CrossWalk only listens for the handshake and the power button. Top-screen dual behaviour runs
+  // only when on and a companion is connected.
+  void crosswalk_standby(std::chrono::steady_clock::time_point now, bool due);
+  void crosswalk_power(bool on);
+  void crosswalk_refresh(int id);
+  std::optional<bool> crosswalk_opassa_home();
+  bool dual_screen_feature_on() const;
+  bool dual_screen_astral_on() const;
+  bool companion_connected() const;
+  bool dual_screen_active() const;
+  bool dual_astral_active() const;
+  // Live VFS/TIM → PNG (or JSON error) for /api/v1/assets/*; no companion-stored game art.
+  ::oc::crosswalk::AssetResponse serve_crosswalk_asset(std::string_view path, std::string_view query);
+  // Game-thread: if companion asked for a Status model still, draw one offscreen frame into the RAM PNG cache.
+  void bake_crosswalk_status_model_still(const render::Frame& frame);
+  // Game-thread: companion Foe Info / bestiary model still (`/api/v1/assets/enemy`).
+  void bake_crosswalk_enemy_model_still(const render::Frame& frame);
   // ---- app_multiplayer.cpp ----------------------------------------------------------------------------------------------------
   void init_multiplayer();
   // The chat key; while the chat (or a settings text field) is typed in, the keys are taken from the game.
@@ -614,6 +667,80 @@ class App {
   bool oc_achievement_rows_stale = true;
   game::OcAchievementPopup oc_popup;
   std::filesystem::path oc_achievements_file;
+  // CrossWalk companion service. Quiet loopback listen stays up so Dual Screen power can reach OpenCross
+  // even when [CrossWalk] Enabled defaults off. Top-screen dual behaviour stays gated on the feature.
+  std::unique_ptr<::oc::crosswalk::Server> crosswalk_server;
+  bool crosswalk_ok = false;
+  bool crosswalk_standby_ = false;
+  std::uint64_t crosswalk_seq = 0;
+  std::chrono::steady_clock::time_point crosswalk_last_publish{};
+  // Companion battle backgrounds: the field and the battlefield, each rendered once per battle offscreen.
+  // Hold companion field-effect colours until the cast animation finishes.
+  std::array<int, 3> held_ring_{{-1, -1, -1}};
+  bool held_ring_valid_ = false;
+  struct CompanionBackdrop {
+    render::RenderTarget target;
+    std::vector<std::uint8_t> png;
+    std::future<std::vector<std::uint8_t>> job;
+    u64 job_battle = 0;
+    bool reading = false;
+    bool captured = false;
+    int gen = 0;
+  };
+  // 0 = field, 1 = battlefield.
+  CompanionBackdrop companion_backdrops_[2];
+  u64 companion_backdrop_battle_ = 0;
+  u64 companion_backdrop_serial_ = 0;
+  bool companion_backdrop_active_ = false;
+  void tick_battle_backdrop_capture(const SceneFrame& sf);
+  void process_companion_backdrop(int which, u64 serial, std::vector<u8>&& rgba, u32 width, u32 height, render::Rect crop);
+  // Last field location for companion info bar during battle (Debug Battle / arena rooms may blank mapName).
+  ::oc::crosswalk::LocationSnap last_field_location_;
+  bool last_field_location_ok_ = false;
+  // On-demand Status model stills for the companion (session RAM only; no disk).
+  struct CrosswalkModelStill {
+    std::mutex mu;
+    std::condition_variable cv;
+    struct Pending {
+      int char_id = -1;
+      int model = 0;
+      int weapon_item = 0;
+      int weapon_model = 0;
+      int weapon_part = -1;
+      u32 status = 0;
+      bool hd = true;
+      bool hurt = false;
+      std::string own_model;
+      std::string key;
+    };
+    std::optional<Pending> pending;
+    std::unordered_map<std::string, std::vector<std::uint8_t>> png;
+    render::RenderTarget target;
+    bool target_ok = false;
+    u32 session = 1;
+    bool bake_failed = false;
+  };
+  CrosswalkModelStill cw_model_still_;
+  // On-demand enemy / bestiary model stills for Foe Info (session RAM only).
+  struct CrosswalkEnemyStill {
+    std::mutex mu;
+    std::condition_variable cv;
+    struct Pending {
+      int monster = -1;
+      int model = -1;
+      int weapon_part = -1;
+      int weapon_item = 0;
+      bool silhouette = false;
+      bool hd = true;
+      std::string key;
+    };
+    std::optional<Pending> pending;
+    std::unordered_map<std::string, std::vector<std::uint8_t>> png;
+    render::RenderTarget target;
+    bool target_ok = false;
+    bool bake_failed = false;
+  };
+  CrosswalkEnemyStill cw_enemy_still_;
   bool restart_for_update = false;
   // The launch update check is running; run() shows a toast when it finds a newer release.
   bool update_notice_pending = false;
@@ -735,6 +862,8 @@ class App {
   ui::MainMenu menu;
   ui::ShopScreen shop;
   ui::StatusModelView status_model{meshes, files};
+  // Separate instance so CrossWalk still bakes do not fight the live Status menu pose/tick state.
+  ui::StatusModelView crosswalk_status_model{meshes, files};
   ui::EnemyModelLibrary enemy_models{meshes, files};
   ui::KeyItemPopup key_popup;
   // FieldWorld::room_loads() when the key-item list opened.

@@ -21,6 +21,8 @@ struct Setting {
   const char* label;
   std::span<const char* const> bits = {};
   bool colour = false;
+  // Non-empty: the Mods tab shows a dropdown of these names (value 0 .. choices.size()-1) instead of a number box.
+  std::span<const char* const> choices = {};
 };
 
 // One feature. `id` = the number GET_FEATURE_LEVEL (field script FE C0) takes, `level` = the version this build implements, `section` =
@@ -51,6 +53,7 @@ constexpr int kButtonPanel = 6;
 constexpr int kRandomizer = 7;
 constexpr int kFloatingText = 8;
 constexpr int kDetailedDescriptions = 9;
+constexpr int kDualScreenCompanion = 18;
 
 std::span<const Feature> table();
 // nullptr when the build has no such feature. Sections compare case-insensitively.

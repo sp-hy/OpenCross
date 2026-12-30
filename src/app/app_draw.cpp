@@ -69,7 +69,7 @@ void App::draw_frame(const render::Frame& frame) {
   // held), and the mixer freezes the music / voice / movie PCM (RDE pauses the sound thread and the movie).
   const bool held = pause_on || guide.open();
   battle.set_paused(held && (battle_ok || battle_in_field));
-  movie_player.set_paused(held && movie_open);
+  movie_player.set_paused((held && movie_open) || (astral_lab_paused && astral_lab_open && movie_open));
   mixer.hold(held);
   // [Shaders] the full-screen shaders: the whole frame goes through the screen pass (ended before the overlay).
   const render::ScreenSettings screen_settings = screen_look();
@@ -104,7 +104,8 @@ void App::draw_frame(const render::Frame& frame) {
   const bool field_shown = field_visible() && !battle_shown && !flow_screen && !movie_open;
   const bool title_held = title_hold();
   if (movie_open) {
-    movie_player.draw(frame, vw, vh);
+    // Dual Screen Astral FMV: past the handoff the top screen stays blank while the decoder and audio keep running.
+    if (!astral_lab_blank_top()) movie_player.draw(frame, vw, vh);
   } else if (boot_logo) {
     flow.draw_boot_logo(frame, vw, vh);
   } else if (title_held) {
@@ -197,12 +198,18 @@ void App::apply_frame_options() {
     if (battle_ready) battle.set_spell_lights(config.lighting);
     if (battle_ready) battle.set_autohide_cast(config.autohide_cast_hud);
     if (battle_ready) battle.set_bar_options(config.party_hp_bars, config.bar_change_flash);
+    if (battle_ready) {
+      const bool companion = dual_screen_active();
+      battle.set_companion_active(companion);
+      battle.set_hide_battle_ui(companion && features.value(features::kDualScreenCompanion, "BattleUi") == 2);
+    }
     if (battle_ready) battle.set_keep_intro_layer(config.retain_battle_scenery);
     if (world_ok) world.set_cast_shadows(config.lighting);
     if (world_ok) world.set_menu_models(!config.legacy_field_models);
     if (world_ok) world.set_camera_relative(config.camera_relative);
     if (world_ok) world.set_auto_advance(config.auto_advance, config.auto_advance_delay);
     status_model.set_cast_shadows(config.lighting);
+    crosswalk_status_model.set_cast_shadows(config.lighting);
     title_bd.set_cast_shadows(config.lighting);
   }
   // [Shaders] the character shaders: field actors, battle units, the status screen's model, the title's models.
@@ -214,6 +221,7 @@ void App::apply_frame_options() {
     if (battle_ready) battle.set_post_fx(config.ssao && !config.ps1_res_graphics, config.depth_of_field && !config.ps1_res_graphics, config.ssao_range,
                                          config.dof_focus_range, config.dof_strength);
     status_model.set_character_shading(shading);
+    crosswalk_status_model.set_character_shading(shading);
     title_bd.set_character_shading(shading);
   }
   // [Enhancements] Lighting (any art mode / filter): the smooth floor darkening.
@@ -259,6 +267,7 @@ void App::draw_scene(SceneFrame& sf) {
       jit.py = vh / (2.0f * std::max(lb.scale_y, 1e-3f));
     }
   }
+  if (crosswalk_ok) tick_battle_backdrop_capture(sf);
   begin_scene_target(sf);
   if (sf.title_lowres) draw_title_lowres(sf);
   else if (sf.title_sea) title_bd.draw(sf.pf, sf.pw, sf.ph, step.alpha, config.filter == platform::TexFilter::Bilinear);
@@ -312,6 +321,11 @@ void App::draw_scene(SceneFrame& sf) {
   if (title_splash) draw_title_menu(sf);
   if (field_shown) draw_field_ui(sf);
   if (title_room && !title_splash) draw_title_menu(sf);
+  // Battle / title-only frames: still bake when the field UI path did not run.
+  if (crosswalk_ok && !field_shown && dual_screen_feature_on()) {
+    bake_crosswalk_status_model_still(sf.frame);
+    bake_crosswalk_enemy_model_still(sf.frame);
+  }
 }
 
 // [Video] RenderScale: the window-resolution 3D pictures - the title sea, the field picture (its layers share the actors' depth space,
@@ -619,6 +633,11 @@ void App::draw_field_ui(const SceneFrame& sf) {
     world_name.draw_room_card(frame, vw, vh, platform::art_is_hd(config.art_mode) && !game::free_cam().hide_overlays() ? world.room_card() : nullptr,
                               screen_clock);
   if (menu_ok && !menu.closed()) menu.draw(frame, vw, vh, true);
+  // CrossWalk companion: offscreen Status / enemy model stills (queued by /api/v1/assets/*).
+  if (crosswalk_ok && dual_screen_feature_on()) {
+    bake_crosswalk_status_model_still(frame);
+    bake_crosswalk_enemy_model_still(frame);
+  }
   // Widescreen: the main menu, the shops and the party screen cover the widened frame themselves.
   if (shop_open) shop.draw(frame, vw, vh, true);
   if (key_popup_ok && key_popup.active() && !world.key_list_held()) key_popup.draw(frame, vw, vh, true);

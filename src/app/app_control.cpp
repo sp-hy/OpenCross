@@ -137,6 +137,7 @@ void App::control_restart() {
   if (movie_open) {
     movie_player.close();
     movie_open = movie_fade = false;
+    astral_end_live();
     ctx.set_clear_color(0.08f, 0.09f, 0.14f);
   }
   // A screen a script of the run before opened (a save point's menu, a shop): closed, as at boot. Left open it holds the field, and

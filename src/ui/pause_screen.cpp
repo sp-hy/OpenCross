@@ -86,6 +86,10 @@ void PauseScreen::tint(float (&rgb)[3]) {
   const auto now = std::chrono::steady_clock::now();
   counter_ = std::fmod(counter_ + std::chrono::duration<double>(now - last_).count() * 60.0, 480.0);
   last_ = now;
+  tint_sample(rgb);
+}
+
+void PauseScreen::tint_sample(float (&rgb)[3]) const {
   const int count = static_cast<int>(counter_);
   const int ramp = count > 0xEF ? 480 - count : count;
   const float shift = static_cast<float>(ramp) / 240.0f * 0.53f;

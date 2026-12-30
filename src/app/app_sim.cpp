@@ -85,10 +85,14 @@ void App::apply_art_mode() {
 static constexpr int kMovieInputLock = 24;
 
 void App::end_movie() {
-  // Keep the last frame over the field, which resumes behind it at once.
-  movie_player.close(true, movie_fade);
+  // Live Opassa hanyo blanked the top for the back half. Do not pop the held last frame onto the top
+  // screen: drop it, stay black, and let the field fade in from black (D4 flag 8).
+  const bool live_hanyo = astral_live_dual && dual_astral_active();
+  movie_player.close(!live_hanyo, movie_fade);
   movie_open = false;
-  ctx.set_clear_color(0.08f, 0.09f, 0.14f);
+  astral_end_live();
+  if (live_hanyo) ctx.set_clear_color(0.0f, 0.0f, 0.0f);
+  else ctx.set_clear_color(0.08f, 0.09f, 0.14f);
   world.movie_finished();
   world.lock_input(kMovieInputLock);
   log::info("movie: finished");
@@ -129,6 +133,7 @@ bool App::open_movie(const game::FieldWorld::MovieRequest& rq, int disc) {
   movie_fade = rq.fade;
   ctx.set_clear_color(0.0f, 0.0f, 0.0f);
   log::info("movie: {} ({}x{}, {:.1f} fps)", movie_player.member(), movie_player.width(), movie_player.height(), movie_player.fps());
+  astral_begin_live_if_hanyo();
   return true;
 }
 
@@ -412,6 +417,7 @@ void App::restart_game() {
   if (movie_open) {
     movie_player.close();
     movie_open = theatre_open = false;
+    astral_end_live();
     ctx.set_clear_color(0.08f, 0.09f, 0.14f);
   }
   extras_music = false;
@@ -490,6 +496,7 @@ void App::advance(const platform::Input& raw, double dt, int ticks) {
   screen_clock += dt * 60.0;
   update_achievements(ticks);
   update_oc_achievements(ticks);
+  update_crosswalk(ticks);
   // Every screen below reads the left stick as the d-pad.
   platform::Input in = raw;
   platform::stick_to_dpad(in, stick_dpad);
@@ -577,6 +584,8 @@ void App::advance(const platform::Input& raw, double dt, int ticks) {
     if (movie_skip_edge(in)) movie_player.skip();
     if (movie_player.finished() && theatre_open) {
       end_theatre();
+    } else if (movie_player.finished() && astral_lab_open) {
+      end_astral_lab();
     } else if (movie_player.finished()) {
       end_movie();
       if (deferred_flow_set) {
@@ -586,6 +595,8 @@ void App::advance(const platform::Input& raw, double dt, int ticks) {
     }
     return;
   }
+  // Deferred top-screen start so companion can lead with a negative offset.
+  if (astral_lab_pending && dual_screen_feature_on()) astral_lab_tick();
   if (flow_ready && flow.scene_mode() && field_visible()) {
     // The title room's script runs (logo FMV, then the pulsing logo scene); the title screen reads the buttons while it is the scene.
     if (world.movie_pending()) {

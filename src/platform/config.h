@@ -357,6 +357,9 @@ struct Config {
   bool lighting = false;
   bool edge_blend = false;
   bool autohide_cast_hud = false;
+  // [CrossWalk] DualScreenHandshake: set after the first companion power-on. A later power press
+  // may turn DualScreenCompanion back on, but does not turn Dual Screen Astral FMV back on.
+  bool dual_screen_handshake = false;
   bool hide_feature_icons = false;
   bool equip_compare = false;
   bool retain_battle_scenery = false;
@@ -480,6 +483,10 @@ struct Config {
   // [Guide] Enabled: the guide overlay (its settings row, the hotkey); Url: the guide it shows (empty = none picked).
   bool guide_enabled = false;
   std::string guide_url;
+  // [CrossWalk] local companion HTTP+SSE (Protocol v1). Enabled opens the listener in a --config run too; a player run always listens.
+  bool crosswalk_enabled = false;
+  int crosswalk_port = 18766;
+  int crosswalk_interval_ms = 250;
   int settings_x = -1, settings_y = -1, settings_w = -1, settings_h = -1;
   std::string settings_tab;
 

@@ -305,7 +305,7 @@ void BattleView::update(float dt, const platform::Input& in) {
         const bool switched = pass_switch_;
         pass_pc_ = -1;
         pass_switch_ = false;
-        active_pc_ = passed >= 0 && can_act(passed) ? passed : menu_pc_after();
+        assign_active_pc(passed >= 0 && can_act(passed) ? passed : menu_pc_after());
         if (cursor_memory_ && active_pc_ >= 0 && active_pc_ < battle::kPcSlots) top_cursor_ = top_mem_[active_pc_];
         if (switched && active_pc_ >= 0) {
           // A switch key in the HIT% menu: once the PC is home the menu passes on with SFX 0x16, the new PC's idle restarts and its
@@ -319,6 +319,14 @@ void BattleView::update(float dt, const platform::Input& in) {
           if (passed >= 0) audio_.play_menu(6);
           // The first menu of the battle, or the PC the turn's end picked can no longer act: the window opens for this PC.
           if (active_pc_ >= 0 && active_pc_ != entry_pc_) begin_menu_entry(active_pc_);
+        }
+        if (const int retarget = std::exchange(companion_retarget_, -1);
+            retarget >= battle::kPcSlots && active_pc_ >= 0 && can_act(active_pc_) && bunit(retarget).present && bunit(retarget).standing() && !untargetable(retarget)) {
+          pending_cmd_ = {};
+          pending_cmd_.actor = active_pc_;
+          pending_cmd_.kind = battle::Command::Kind::Attack;
+          tgt_mem_[active_pc_] = retarget;
+          begin_engage(active_pc_, retarget);
         }
       }
       bool any = false;
@@ -404,6 +412,7 @@ void BattleView::begin_engage(int pc, int target) {
   // The HIT% box is up from the confirm; Accuracy Selection = Auto puts its cursor at the confirm and at each hit's start.
   hit_box_ = true;
   hit_queue_.clear();
+  if (companion_active_) hit_meter_clear();
   chain_auto_cursor();
 }
 
@@ -466,6 +475,11 @@ bool BattleView::chain_pick(int strength) {
   return true;
 }
 
+void BattleView::assign_active_pc(int pc) {
+  if (companion_active_ && active_pc_ != pc) hit_meter_clear();
+  active_pc_ = pc;
+}
+
 bool BattleView::start_waiting_hit() {
   while (!hit_queue_.empty()) {
     const int strength = hit_queue_.front();
@@ -499,9 +513,14 @@ void BattleView::execute(const battle::Command& cmd) {
   plate_ = ScriptMsg{};
   chain_.clear();
   // The engaged PC keeps its menu while it can still act; otherwise update() picks the next PC (next_pc_after).
-  active_pc_ = cmd.actor;
+  assign_active_pc(cmd.actor);
   last_actor_ = cmd.actor;
   last_kind_ = cmd.kind;
+  last_cell_ = cmd.cell;
+  last_element_id_ = -1;
+  if (cmd.kind == battle::Command::Kind::Element && cmd.cell >= 0 && cmd.actor >= 0 && cmd.actor < battle::kUnits) {
+    last_element_id_ = cell_element(cmd.actor, cmd.cell);
+  }
   turn_open_ = true;
   ui_ = Ui::Wait;
 }
@@ -689,13 +708,164 @@ void BattleView::switch_active_pc(int dir) {
   }
   if (ring || slot != active_pc_) end_camera_tasks();
   if (slot != active_pc_) {
-    active_pc_ = slot;
+    assign_active_pc(slot);
     top_cursor_ = cursor_memory_ ? top_mem_[slot] : 0;
     if (!ring) audio_.play_menu(0x16);
   }
   start_idle(slot, true);
   hit_meter_reenter();
   begin_menu_entry(slot);
+}
+
+bool BattleView::companion_press_row(int row) {
+  if (!battle_ || row < 0 || row > 8) return false;
+  if (ui_ != Ui::Top && ui_ != Ui::Chain && !(ui_ == Ui::Wait && hit_box_)) return false;
+  companion_row_ = row;
+  companion_ok_ = true;
+  return true;
+}
+
+bool BattleView::companion_command(const battle::Command& cmd) {
+  if (!battle_) return false;
+  // Element from companion: mirror in-game cell confirm — open the target ring (do not auto-cast).
+  // All-target rings show every candidate arrow; companion_set_target confirms.
+  if (cmd.kind == battle::Command::Kind::Element && cmd.cell >= 0) {
+    if (cmd.actor >= 0 && cmd.actor < battle::kPcSlots && can_act(cmd.actor)) assign_active_pc(cmd.actor);
+    if (active_pc_ < 0 || !element_usable(active_pc_, cmd.cell)) {
+      execute(cmd);
+      return true;
+    }
+    const int id = cell_element(active_pc_, cmd.cell);
+    pending_cmd_ = {};
+    pending_cmd_.actor = active_pc_;
+    pending_cmd_.kind = battle::Command::Kind::Element;
+    pending_cmd_.cell = cmd.cell;
+    // Creature list (0xEE): same as pad confirm — open Dopple, no target ring.
+    if (id == 0xEE) {
+      cell_ = cmd.cell;
+      hdr_on_ = true;
+      hdr_cell_ = cmd.cell;
+      hdr_.reset((tick_count_ >> 2) & 3);
+      open_dopple();
+      return true;
+    }
+    // target_candidates() reads pending_cmd_ for the element's target_spec.
+    if (target_candidates().empty()) return false;
+    hdr_on_ = true;
+    hdr_cell_ = cmd.cell;
+    hdr_.reset((tick_count_ >> 2) & 3);
+    end_camera_tasks();
+    enter_target(target_mode(cmd.cell));
+    return ui_ == Ui::Target;
+  }
+  execute(cmd);
+  return true;
+}
+
+float BattleView::companion_unit_home_x(int i) const {
+  if (i < 0 || i >= battle::kUnits || static_cast<size_t>(i) >= vis_.size()) return 0.0f;
+  const size_t u = static_cast<size_t>(i);
+  const bool menu_camera = (ui_ == Ui::Top || ui_ == Ui::Target || ui_ == Ui::Chain) && !cam_dynamic_;
+  if (menu_camera || !companion_sx_ok_[u]) {
+    const Visual& visual = vis_[u];
+    companion_sx_[u] = cam_.right[0] * (visual.home_x - cam_.eye[0]) - cam_.right[1] * cam_.eye[1] + cam_.right[2] * (visual.home_z - cam_.eye[2]);
+    companion_sx_ok_[u] = menu_camera;
+  }
+  return companion_sx_[u];
+}
+
+bool BattleView::companion_unit_hidden(int i) const {
+  if (i < 0 || i >= battle::kUnits || static_cast<size_t>(i) >= vis_.size()) return true;
+  const size_t u = static_cast<size_t>(i);
+  const Visual& visual = vis_[u];
+  // no model yet → companion may still list by rules presence
+  if (!visual.has_model) return false;
+  // A spell effect hides models for a moment; the companion's card of a living unit stays up through it.
+  const battle::Unit& unit = bunit(i);
+  const bool alive = unit.hp > 0 && unit.in_turn_order();
+  const bool passing = alive && (fx_ != nullptr || act_.phase != Act::Phase::None);
+  if (unplaced_[u] || (!alive && fx_hidden_[u]) || (!passing && anm_hidden(i))) return true;
+  if (visual.fade <= 0.0f) return true;
+  if (ghosted(i) && !entry_shown_[u]) return true;
+  return false;
+}
+
+bool BattleView::companion_hp_float_visible(int unit) const {
+  // CallDamage pops: kind 0 enemy dmg, 1 PC dmg, 2 heal (and panel hud lines of those kinds).
+  for (const Pop& pop : pops_) {
+    if (pop.unit != unit) continue;
+    if (pop.kind == 0 || pop.kind == 1 || pop.kind == 2) return true;
+  }
+  // Floating-text path that also flies a number / damage digit.
+  for (const FloatLabel& label : float_labels_) {
+    if (label.unit == unit && (label.number != 0 || label.popped)) return true;
+  }
+  return false;
+}
+
+bool BattleView::companion_set_target(int unit) {
+  if (!battle_ || unit < 0 || unit >= battle::kUnits || active_pc_ < 0) return false;
+  if (ui_ == Ui::Target) {
+    const auto at = std::find(targets_.begin(), targets_.end(), unit);
+    if (at == targets_.end()) return false;
+    if (tgt_mode_ == Tgt::Enemy || tgt_mode_ == Tgt::Ally) target_cursor_ = static_cast<int>(at - targets_.begin());
+    companion_ok_ = true;
+    return true;
+  }
+  if (hit_box_shown() && unit >= battle::kPcSlots) {
+    if (unit == engaged_target_) return true;
+    const bool run_up = ui_ == Ui::Wait && engage_arrive_;
+    if (ui_ != Ui::Chain && !run_up) return false;
+    if (!bunit(unit).present || !bunit(unit).standing() || untargetable(unit)) return false;
+    companion_retarget_ = unit;
+    leave_hit_menu(0);
+    return true;
+  }
+  return false;
+}
+
+bool BattleView::companion_select_pc(int slot) {
+  if (!battle_ || slot < 0 || slot >= battle::kPcSlots || active_pc_ < 0) return false;
+  if (!can_act(slot)) return false;
+  // HIT% box: same PC = Cancel/B (leave to top); other PC = named pass (like L1/R1 leave, but absolute slot).
+  if (hit_box_shown()) {
+    if (slot == active_pc_) return companion_back();
+    const bool run_up = ui_ == Ui::Wait && engage_arrive_;
+    const bool hit_running = (ui_ == Ui::Wait && !run_up) || !hit_queue_.empty();
+    if (hit_running) return false;
+    pass_pc_ = slot;
+    pass_switch_ = true;
+    turn_open_ = false;
+    if (engage_arrive_ && act_.phase == Act::Phase::Approach) {
+      cut_script(active_pc_);
+      vis_[static_cast<size_t>(active_pc_)].move.on = false;
+      act_ = Act{};
+      engaged_ = true;
+    }
+    begin_disengage(true);
+    ui_ = Ui::Wait;
+    return true;
+  }
+  const bool ring = ui_ == Ui::Target && pending_cmd_.kind == battle::Command::Kind::Attack;
+  if (!(ui_ == Ui::Top || ring) || engaged_) return false;
+  if (slot == active_pc_) {
+    // Target ring on the active PC with no ally/self targets: Cancel/B out of the ring.
+    if (ring) return companion_back();
+    return true;
+  }
+  if (ring) {
+    audio_.play_menu(6);
+    hdr_on_ = false;
+    pending_cmd_.chain.clear();
+    ui_ = Ui::Top;
+  }
+  end_camera_tasks();
+  assign_active_pc(slot);
+  top_cursor_ = cursor_memory_ ? top_mem_[slot] : 0;
+  if (!ring) audio_.play_menu(0x16);
+  start_idle(slot, true);
+  begin_menu_entry(slot);
+  return true;
 }
 
 void BattleView::begin_menu_entry(int pc) {
