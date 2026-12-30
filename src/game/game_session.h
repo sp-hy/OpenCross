@@ -68,7 +68,7 @@ BattleSummary apply_battle_result(ui::GameState& gs, const data::GameTables& tab
 
 // Healing consumable: menu_pg usable and healing, a consumable stack, heal tier below 3.
 bool healing_consumable(const ui::GameState& gs, int id);
-// Before the results heal menu: each party member's equipped healing consumables move into the element stock and leave the grid.
+// Before the results heal menu: each party member's equipped healing consumables move into the element stock. The stack stays on the grid at 0 copies.
 // A bench member keeps theirs. Copies the stock cannot take stay equipped.
 void move_party_healing_consumables_to_stock(ui::GameState& gs, battle::Battle& fight);
 // Healing consumables in stock, in stock-slot order. Each entry is element id and copies.

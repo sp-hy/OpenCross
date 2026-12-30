@@ -7433,9 +7433,10 @@ void test_results_stock_heal() {
   game::move_party_healing_consumables_to_stock(state, fixture.battle);
   CHECK_EQ(state.element_count(5), 5);
   CHECK_EQ(state.element_count(6), 1);
-  CHECK_EQ(fighter.cells[0], 0);
+  CHECK_EQ(fighter.cells[0], 5);
   CHECK_EQ(fighter.qty[0], 0);
-  CHECK_EQ(state.slot.chars[0].grid[0], 0);
+  CHECK_EQ(state.slot.chars[0].grid[0], 5);
+  CHECK_EQ(state.slot.chars[0].equipped_qty[0], 0);
   CHECK_EQ(state.slot.chars[9].equipped_qty[0], 3);
   const auto stock = game::results_healing_stock(state);
   CHECK_EQ(stock.size(), 2u);

@@ -422,13 +422,9 @@ void move_party_healing_consumables_to_stock(ui::GameState& gs, battle::Battle& 
       const int left = copies - moved;
       const int saved = gs.cell_index(member.char_id, static_cast<int>(cell) / ui::GameState::kCols, static_cast<int>(cell) % ui::GameState::kCols);
       if (left == 0) {
-        member.cells[cell] = 0;
+        // The stack stays on the grid at 0 copies. After the fight, restock returns any copies the heal did not use.
         member.qty[cell] = 0;
-        member.stack[cell] = false;
-        if (saved >= 0) {
-          save_char.grid[static_cast<size_t>(saved)] = 0;
-          save_char.equipped_qty[static_cast<size_t>(saved)] = 0;
-        }
+        if (saved >= 0) save_char.equipped_qty[static_cast<size_t>(saved)] = 0;
       } else {
         member.qty[cell] = static_cast<u8>(left);
         if (saved >= 0) save_char.equipped_qty[static_cast<size_t>(saved)] = static_cast<u8>(left);
