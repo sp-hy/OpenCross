@@ -247,6 +247,11 @@ void App::multiplayer_frame() {
 }
 
 void App::multiplayer_overlay() {
+  if (world_ok && !world.heal_labels().empty() && !battle_in_field && (!menu_ok || menu.closed()) && !(party_ok && party_screen.active())) {
+    ui.request_chat_font();
+    for (const game::FieldWorld::HealLabel& label : world.heal_labels())
+      render::MultiplayerUi::draw_heal_counter(label.x, label.y, label.amount, label.age, game::FieldWorld::kHealPopTicks, ui.chat_font());
+  }
   if (!mp_client || !mp_client->started()) return;
   platform::MultiplayerSettings& settings = config.multiplayer;
   const double now = multiplayer_clock();

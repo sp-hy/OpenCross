@@ -281,6 +281,7 @@ bool App::init_render() {
   ui.qol_interface_rows = [this] {
     if (guide.settings_rows(config)) ui.mark_changed();
   };
+  ui.qol_feature_rows = [this] { draw_menu_features(features::Menu::Qol); };
   ui.add_tab("Mods", [this] {
     bool settings_dirty = false;
     if (render::draw_mods_tab(config, mods, files, &settings_dirty)) {
@@ -564,6 +565,7 @@ void App::init_menus() {
     // RDE pause screen (Start / P): colour filter + PAUSE bar + Vibration / World Names rows.
     pause_ok = pause_screen.init(ctx, files, sprites, menu_text);
     retry_prompt.init(ctx, files, sprites);
+    save_popup.init(ctx, files, sprites);
     feature_icons_ok = feature_icons.init(ctx, files, sprites, menu_text);
     world_name_ok = world_name.init(ctx, files, sprites);
     // The Tele-Porter's "Current Party" screen.

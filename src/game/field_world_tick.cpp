@@ -187,6 +187,12 @@ void FieldWorld::set_global(script::Global which, s32 value) {
     case Global::ExitTransition: exit_kind_ = static_cast<s16>(value); break;
     case Global::KeepSfxSlots: sfx_keep_slots_ = static_cast<u32>(value); break;
     case Global::BattleIntroAnchor: handoff_.battle_anchor = value; break;
+    case Global::SavePointPreamble:
+      if (value != 0) {
+        save_point_touch_ = true;
+        if (save_point_heal_ && gs_) save_point_touched();
+      }
+      break;
     case Global::Vibration:
       if (gs_) gs_->set_option(ui::opt::kVibration, value != 0);
       break;
@@ -699,6 +705,7 @@ void FieldWorld::update(const platform::Input& in, int ticks) {
   for (int i = 0; i < ticks && !room_lost_; ++i) {
     panel_.tick(i == 0 ? panel_keys : ButtonPanel::Keys{}, input_.pad_word);
     sim_tick();
+    if (!heal_pops_.empty()) advance_heal_pops(1);
     // A key edge lasts one tick.
     input_.action_pending = false;
     step_remote();

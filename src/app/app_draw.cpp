@@ -628,6 +628,11 @@ void App::draw_field_ui(const SceneFrame& sf) {
   }
   if (monster_picker_ok && monster_picker.active()) monster_picker.draw(frame, vw, vh);
   if (dialogue_log_open) dialogue_log_view.draw(frame, vw, vh);
+  if (save_popup_open && save_popup.active()) {
+    sprites.begin(frame, vw, vh, true);
+    save_popup.draw(vw, vh);
+    sprites.end();
+  }
 }
 
 // The title screen over the title room. Widescreen: the New Game / Continue menu is the static 4:3 menu picture; the 3D sea beside

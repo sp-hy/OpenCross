@@ -32,6 +32,8 @@ add_library(oc_ui STATIC
   disc_prompt.cpp
   retry_prompt.h
   retry_prompt.cpp
+  save_point_popup.h
+  save_point_popup.cpp
   scroll_text.h
   scroll_text.cpp
   description_text.h

@@ -107,6 +107,8 @@ class MultiplayerUi {
   // A versus battle's turn banner at the top right corner of the window: `own` = this player's turn (bright, a blue edge), else dimmer
   // with a red edge.
   static void draw_turn_banner(const std::string& text, bool own, ImFont* font);
+  // Save Points Heal: a green "+n" over a healed character at window point (x, y), `age` ticks old of `life`; it rises and fades.
+  static void draw_heal_counter(float x, float y, int amount, int age, int life, ImFont* font);
 
   // An ImGui text field has the keyboard: game keys must not act on what is typed.
   static bool typing();

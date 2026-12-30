@@ -22,6 +22,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "audio/mixer.h"
@@ -258,6 +259,18 @@ class FieldWorld final : public script::FieldHost {
   void set_language(import::Lang lang);
   // Audio: the BGM mixer and the SFX sink (both optional, not owned). Song ids go through audio/bgm_table.h.
   void set_audio(audio::Mixer* mixer, audio::Sfx* sfx);
+  // [Features] SavePointsHeal: the save point script (FE 72) restores every recruited character to full HP.
+  void set_save_point_heal(bool on) { save_point_heal_ = on; }
+  // [Features] EnhancedSavePoints: the menu a save point script opens was just requested (once).
+  bool take_save_point_touch() { return std::exchange(save_point_touch_, false); }
+  // The green heal counters over the party, placed by the last draw.
+  struct HealLabel {
+    float x = 0, y = 0;
+    int amount = 0, age = 0;
+  };
+  static constexpr int kHealPopTicks = 100;
+  const std::vector<HealLabel>& heal_labels() const { return heal_labels_; }
+  void advance_heal_pops(int ticks);
   // [Audio] BgmSource: remastered = RDE .sab streams; original = the PS1 AKAO sequence (musicNNN + its bank) on our sequencer.
   // Flow rule: New Game / Continue end the title music (the title room's song must not carry into the next room) and forget the
   // music a battle start pushed and the music resume's places.
@@ -1178,6 +1191,16 @@ class FieldWorld final : public script::FieldHost {
   bool draw_offscreen_ = false;
   bool hide_actors_ = false;
   bool hold_scripts_ = false;
+  bool save_point_heal_ = false;
+  bool save_point_touch_ = false;
+  struct HealPop {
+    int slot = 0, amount = 0, age = 0;
+  };
+  std::vector<HealPop> heal_pops_;
+  std::vector<HealLabel> heal_labels_;
+  void save_point_touched();
+  void place_heal_labels(float alpha);
+  void play_heal_sound();
   std::optional<effects::FloorGrid> debug_grid_;
   // The room's models built with the room (RoomView::take_prepared_models), taken by room_model on first use.
   std::vector<std::optional<PreparedRoomModel>> room_prepared_;

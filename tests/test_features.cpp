@@ -64,6 +64,17 @@ void test_table() {
   }
   // The tiers: party swap is the player's, the mod UI a mod's (named in Requires by its section).
   CHECK(features::find(features::table(), "PartySwap")->player && !features::find(features::table(), "ModUi")->player);
+  const features::Resolved defaults = features::resolve({}, {});
+  const features::Feature* popup = features::find(features::table(), "EnhancedSavePoints");
+  CHECK(popup && popup->id == features::kEnhancedSavePoints && popup->player && popup->menu == features::Menu::Qol);
+  const features::Feature* heal = features::find(features::table(), "SavePointsHeal");
+  CHECK(heal && heal->id == features::kSavePointsHeal && heal->player && heal->menu == features::Menu::Qol);
+  CHECK(!defaults.enabled(features::kEnhancedSavePoints) && !defaults.enabled(features::kSavePointsHeal));
+  const std::pair<std::string, std::string> on[] = {{"EnhancedSavePoints.Enabled", "1"}};
+  const features::Resolved only_popup = features::resolve({}, on);
+  CHECK(only_popup.enabled(features::kEnhancedSavePoints) && !only_popup.enabled(features::kSavePointsHeal));
+  const std::pair<std::string, std::string> heal_on[] = {{"SavePointsHeal.Enabled", "1"}};
+  CHECK(features::resolve({}, heal_on).enabled(features::kSavePointsHeal));
 }
 
 void test_resolve() {

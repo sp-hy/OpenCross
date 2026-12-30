@@ -10,6 +10,7 @@
 
 #include "audio/bgm_table.h"
 #include "audio/hca_stream.h"
+#include "audio/sfx.h"
 #include "core/log.h"
 #include "core/timer.h"
 #include "game/field_world_internal.h"
@@ -261,6 +262,14 @@ void FieldWorld::play_sfx(int mode, int id, int op4, int op6, int op8) {
   sfx_vol_[static_cast<size_t>(slot)] = {static_cast<float>(volume), static_cast<float>(volume), 0, 0};
   sfx_pan_[static_cast<size_t>(slot)] = {static_cast<float>(pan8 >> 1), static_cast<float>(pan8 >> 1), 0, 0};
   sfx_records_[static_cast<size_t>(slot)] = {id, volume, pan8};
+}
+
+// The menu heal sound: sfx 0x12 with 0x13 layered, as the results / Use screens ring it.
+void FieldWorld::play_heal_sound() {
+  if (auto* akao = dynamic_cast<audio::AkaoSfx*>(sfx_)) {
+    akao->play_menu(0x12);
+    akao->play_menu(0x13);
+  }
 }
 
 void FieldWorld::clear_ended_sfx_records() {
