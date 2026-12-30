@@ -64,6 +64,12 @@ void test_table() {
   }
   // The tiers: party swap is the player's, the mod UI a mod's (named in Requires by its section).
   CHECK(features::find(features::table(), "PartySwap")->player && !features::find(features::table(), "ModUi")->player);
+  const features::Resolved defaults = features::resolve({}, {});
+  const features::Feature* feature = features::find(features::table(), "BetterTelePorter");
+  CHECK(feature && feature->id == features::kBetterTelePorter && feature->player && std::string(feature->label) == "Better Tele-Porter" && feature->menu == features::Menu::Qol);
+  CHECK(!defaults.enabled(features::kBetterTelePorter));
+  const std::pair<std::string, std::string> on[] = {{"BetterTelePorter.Enabled", "1"}};
+  CHECK(features::resolve({}, on).enabled(features::kBetterTelePorter));
 }
 
 void test_resolve() {

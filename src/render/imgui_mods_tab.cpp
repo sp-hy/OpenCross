@@ -531,7 +531,7 @@ bool draw_feature_list(platform::Config& cfg, const vfs::ModManager& mods, const
   const ImGuiTableFlags kFlags = RowBands::kFlags;
   if (g_state.feature < 0)
     for (const features::Feature& feature : features::table())
-      if (feature.player) {
+      if (feature.player && feature.menu == features::Menu::Engine) {
         g_state.feature = feature.id;
         break;
       }
@@ -547,6 +547,7 @@ bool draw_feature_list(platform::Config& cfg, const vfs::ModManager& mods, const
     ImGui::TableSetupColumn("name", ImGuiTableColumnFlags_WidthStretch);
     for (const features::Feature& feature : features::table()) {
       if (!*feature.section || !feature.player || feature.settings.empty() || feature.id == features::kRandomizer) continue;
+      if (feature.menu != features::Menu::Engine) continue;
       ImGui::PushID(feature.id);
       ImGui::TableNextRow();
       ImGui::TableNextColumn();
@@ -1248,9 +1249,11 @@ bool draw_mods_tab(platform::Config& cfg, vfs::ModManager& mods, const vfs::Vfs&
   // stacks above the detail (the divider between them). A list edit rebuilds the cache before the detail pane reads it (its per-mod entries
   // follow the order).
   const TabCache& cache = tab_cache(cfg, mods);
-  // The randomizer applies its settings at once (the app follows them), so they never ask for a restart.
+  // The randomizer and the QoL / Graphics features apply their settings at once (the app follows them), so they never ask for a restart.
   const auto launch_features = [](std::map<int, std::vector<int>> values) {
     values.erase(features::kRandomizer);
+    for (const features::Feature& feature : features::table())
+      if (feature.menu != features::Menu::Engine) values.erase(feature.id);
     return values;
   };
   if (!g_launch.taken) g_launch = {true, data_signature(mods), launch_features(cache.features.now.values)};

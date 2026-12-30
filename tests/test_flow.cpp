@@ -624,6 +624,38 @@ void test_party_reserve() {
   CHECK(back.mode() == Mode::Slots && back.slot() == 3 && back.reserve()[0] == 0 && back.slots()[0] == 3);
 }
 
+// Better Tele-Porter: pane movement, select-then-Member, and member-first placement.
+void test_better_teleporter() {
+  using Key = game::PartyEditor::Key;
+  using Mode = game::PartyEditor::Mode;
+  game::PartyEditor editor;
+  editor.set_better(true);
+  editor.begin({0, 1, 2, 5, 7, 9}, {0, 1, 2}, {0}, {5, 7, 9});
+  // Right from the party pane enters Member. Left from the first Member column returns.
+  CHECK(editor.press(Key::Right) == 1 && editor.slot() == 1);
+  CHECK(editor.press(Key::Right) == 1 && editor.slot() == 2);
+  CHECK(editor.press(Key::Right) == 1 && editor.mode() == Mode::Pick);
+  CHECK(editor.press(Key::Left) == 1 && editor.mode() == Mode::Slots && editor.slot() == 2);
+  // Selecting a party character opens Member. Left returns without placing.
+  CHECK(editor.press(Key::Left) == 1 && editor.slot() == 1);
+  CHECK(editor.press(Key::Confirm) == 8 && editor.mode() == Mode::Pick && editor.slot() == 1);
+  CHECK(editor.press(Key::Left) == 1 && editor.mode() == Mode::Slots);
+  // Member first: pick a free character, then the cursor stays on the left pane until a slot is chosen.
+  CHECK(editor.press(Key::Right) == 1 && editor.slot() == 2);
+  CHECK(editor.press(Key::Right) == 1 && editor.mode() == Mode::Pick && editor.cursor() == 0);
+  // Begin order stays until the screen sorts it: cell 4 is reserve member 7.
+  CHECK(editor.press(Key::Down) == 1 && editor.cell(editor.cursor()) == 7);
+  CHECK(editor.press(Key::Confirm) == 8 && editor.held() == 7 && editor.mode() == Mode::Slots);
+  CHECK(editor.press(Key::Right) == 1 && editor.mode() == Mode::Slots && editor.slot() == 0);
+  CHECK(editor.press(Key::Down) == 1 && editor.slot() == 3);
+  CHECK(editor.press(Key::Confirm) == 8 && editor.held() < 0 && editor.reserve()[0] == 7 && editor.reserve()[1] == 5);
+  CHECK(editor.mode() == Mode::Slots);
+  // Locked Serge cannot be selected for replacement.
+  CHECK(editor.press(Key::Up) == 1);
+  CHECK(editor.press(Key::Left) == 1 && editor.slot() == 0);
+  CHECK(editor.press(Key::Confirm) == 0x18 && editor.mode() == Mode::Slots);
+}
+
 // The disc indexes: movie number -> file and room id -> map stem per disc.
 void test_disc_index() {
   auto rec = [](std::vector<std::string> names, size_t total) {
@@ -798,6 +830,7 @@ int main() {
   test_flow();
   test_party_editor();
   test_party_reserve();
+  test_better_teleporter();
   test_disc_index();
   test_location_key();
   if (failures) {

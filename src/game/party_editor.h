@@ -68,6 +68,27 @@ class PartyGrid {
   const std::vector<int>& roster() const { return roster_; }
   // The last first-visible row: 6 for the game's 44 cells, more for a longer roster.
   int max_scroll() const { return std::max(kMaxScroll, (static_cast<int>(roster_.size()) + kColumns - 1) / kColumns - kVisibleRows); }
+  // Reorder the grid roster. Keeps only current members; appends any missing ids; clamps the cursor.
+  void set_roster_order(std::vector<int> order) {
+    std::vector<int> next;
+    next.reserve(roster_.size());
+    auto take = [&](int id) {
+      if (id < 0) return;
+      if (std::find(roster_.begin(), roster_.end(), id) == roster_.end()) return;
+      if (std::find(next.begin(), next.end(), id) != next.end()) return;
+      next.push_back(id);
+    };
+    for (int id : order) take(id);
+    for (int id : roster_) take(id);
+    roster_ = std::move(next);
+    const int cells = std::max(1, static_cast<int>(roster_.size()));
+    const int cur = std::clamp(cursor(), 0, cells - 1);
+    scroll_ = std::clamp(cur / kColumns - row_, 0, max_scroll());
+    row_ = std::clamp(cur / kColumns - scroll_, 0, kVisibleRows - 1);
+    col_ = cur % kColumns;
+    scroll_dir_ = scroll_left_ = 0;
+    yscroll_ = -scroll_ * kRowPitch;
+  }
 
  protected:
   void reset(std::vector<int> roster) {
@@ -128,15 +149,22 @@ class PartyEditor : public PartyGrid {
     mode_ = Mode::Slots;
     slot_ = 0;
     reserve_scroll_ = 0;
+    held_ = -1;
+    pick_slot_ = -1;
     done_ = false;
   }
   // OpenCross option: a pick in mode B goes back to mode A on the slot it filled (vanilla keeps the grid open).
   void set_return_to_slot(bool on) { return_to_slot_ = on; }
+  // Better Tele-Porter: free pane movement, select-then-Member, and member-first placement. Off keeps the stock editor.
+  void set_better(bool on) { better_ = on; }
+  // Character picked on the Member pane before a slot, or -1.
+  int held() const { return held_; }
 
   // Applies one key; returns the sound effect id (0 none, 1 cursor, 8 select, 6 back, 0x18 refused). Ignored while the grid scrolls.
   // A swap moves the slot cursor to the slot the picked character came from.
   int press(Key key) {
     if (done_ || scroll_dir_ != 0) return 0;
+    if (better_) return press_better(key);
     if (mode_ == Mode::Slots) {
       switch (key) {
         case Key::Left:
@@ -254,7 +282,115 @@ class PartyEditor : public PartyGrid {
   int slot_ = 0;
   int reserve_scroll_ = 0;
   bool return_to_slot_ = false;
+  bool better_ = false;
   bool done_ = false;
+  int held_ = -1;
+  int pick_slot_ = -1;
+
+  int press_better(Key key) {
+    if (mode_ == Mode::Slots) {
+      if (held_ >= 0) {
+        switch (key) {
+          case Key::Left:
+          case Key::Right: {
+            const int step = key == Key::Right ? 1 : -1;
+            if (slot_ < 3) slot_ = (slot_ + 3 + step) % 3;
+            else {
+              const int count = static_cast<int>(reserve_.size());
+              set_slot(3 + (slot_ - 3 + count + step) % count);
+            }
+            return 1;
+          }
+          case Key::Up:
+          case Key::Down:
+            if (reserve_.empty()) return 0;
+            if (slot_ < 3) set_slot(3 + std::min(reserve_scroll_ + slot_, static_cast<int>(reserve_.size()) - 1));
+            else slot_ = std::min(slot_ - 3 - reserve_scroll_, 2);
+            return 1;
+          case Key::Confirm: {
+            const int member = held_;
+            held_ = -1;
+            set_slot(slot_);
+            const int sound = pick(member);
+            if (sound == 0x18) held_ = member;
+            else mode_ = Mode::Slots;
+            return sound;
+          }
+          case Key::Cancel:
+            held_ = -1;
+            mode_ = Mode::Pick;
+            pick_slot_ = -1;
+            return 6;
+          default: return 0;
+        }
+      }
+      switch (key) {
+        case Key::Left:
+        case Key::Right: {
+          const int step = key == Key::Right ? 1 : -1;
+          const bool row_end = key == Key::Right && (slot_ < 3 ? slot_ == 2 : slot_ == slot_count() - 1);
+          if (row_end) {
+            mode_ = Mode::Pick;
+            pick_slot_ = -1;
+            return 1;
+          }
+          if (slot_ < 3) slot_ = (slot_ + 3 + step) % 3;
+          else {
+            const int count = static_cast<int>(reserve_.size());
+            set_slot(3 + (slot_ - 3 + count + step) % count);
+          }
+          return 1;
+        }
+        case Key::Up:
+        case Key::Down:
+          if (reserve_.empty()) return 0;
+          if (slot_ < 3) set_slot(3 + std::min(reserve_scroll_ + slot_, static_cast<int>(reserve_.size()) - 1));
+          else slot_ = std::min(slot_ - 3 - reserve_scroll_, 2);
+          return 1;
+        case Key::Confirm: {
+          const int member = at(slot_);
+          if (member >= 0 && slot_ < 3 && locked(member)) return 0x18;
+          pick_slot_ = slot_;
+          mode_ = Mode::Pick;
+          return 8;
+        }
+        case Key::Cancel:
+          if (filled() < 3 && filled() != static_cast<int>(roster_.size())) return 0x18;
+          done_ = true;
+          return 6;
+        default: return 0;
+      }
+    }
+    switch (key) {
+      case Key::Confirm: {
+        const int member = cell(cursor());
+        if (member < 0) return 0x18;
+        if (pick_slot_ < 0) {
+          held_ = member;
+          mode_ = Mode::Slots;
+          return 8;
+        }
+        set_slot(pick_slot_);
+        const int sound = pick(member);
+        if (sound == 8) {
+          pick_slot_ = -1;
+          mode_ = Mode::Slots;
+        }
+        return sound;
+      }
+      case Key::Cancel:
+        pick_slot_ = -1;
+        mode_ = Mode::Slots;
+        return 6;
+      case Key::Left:
+        if (col_ == 0) {
+          mode_ = Mode::Slots;
+          return 1;
+        }
+        return move(key);
+      default: return move(key);
+    }
+  }
 };
 
 class ReliefEditor : public PartyGrid {
