@@ -1,4 +1,8 @@
 #pragma once
+// Lets optional integrations such as a companion host detect features::Menu and App::refresh_feature.
+#define OC_FEATURE_LIVE_REFRESH 1
+// Lets optional integrations such as a companion host detect Quick Save.
+#define OC_FEATURE_QUICK_SAVE 1
 // Engine features that mods turn on: the build's feature table, the manifest a mod carries at its root
 // (mod.ini), and the resolution of the enabled mods' manifests and the player's overrides into the feature settings of a run.
 #include <map>
@@ -23,14 +27,18 @@ struct Setting {
   bool colour = false;
 };
 
+// Where a player feature's toggle lives. Engine stays on Mods → Engine features. QoL and Graphics use those settings tabs.
+// The ini keys stay under [Features] either way.
+enum class Menu { Engine, Qol, Graphics };
+
 // One feature. `id` = the number GET_FEATURE_LEVEL (field script FE C0) takes, `level` = the version this build implements, `section` =
 // its mod.ini section (a mod sets it, or names it in Requires) and its key prefix in opencross.ini [Features] (empty: no mod names it,
 // as feature 0, the extension range itself). A feature with settings has the setting "Enabled" first, except the randomizer:
 // it is on while any of its switches is, and a stored "Enabled=0" turns them all off.
-// `player`: an addon works on the game as shipped, so the player keeps its toggle and settings in the Mods tab (it has settings). Otherwise
+// `player`: an addon works on the game as shipped, so the player keeps its toggle and settings (it has settings). Otherwise
 // it is a mod kit: it does nothing without a mod's own scripts or data, has no settings (its mod.ini section takes no keys), and the Mods
 // tab only names the enabled mods that use it. `about` = one or
-// two sentences for the Mods tab (a mod kit's ends with the ops a modder uses).
+// two sentences for the settings tab that shows it (a mod kit's ends with the ops a modder uses).
 struct Feature {
   int id;
   int level;
@@ -39,6 +47,7 @@ struct Feature {
   std::span<const Setting> settings;
   bool player = false;
   const char* about = "";
+  Menu menu = Menu::Engine;
 };
 
 // Feature ids (GET_FEATURE_LEVEL, the table's `id`).
@@ -51,6 +60,7 @@ constexpr int kButtonPanel = 6;
 constexpr int kRandomizer = 7;
 constexpr int kFloatingText = 8;
 constexpr int kDetailedDescriptions = 9;
+constexpr int kQuickSave = 10;
 
 std::span<const Feature> table();
 // nullptr when the build has no such feature. Sections compare case-insensitively.

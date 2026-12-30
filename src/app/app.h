@@ -215,6 +215,11 @@ class App {
   // ---- app_sim.cpp ------------------------------------------------------------------------------------------------------------
   static bool confirm_edge(const platform::Input& in);
   void apply_audio_config();
+  // Re-resolve one [Features] feature so a change on its settings tab takes effect at once.
+  void refresh_feature(int id);
+  void apply_feature_runtime();
+  void set_feature_value(int id, const char* key, int value);
+  void draw_menu_features(features::Menu menu);
   void apply_art_mode();
   void install_mod_rooms_and_text();
   void end_movie();
@@ -311,6 +316,8 @@ class App {
   void randomize_battle(int& scene, game::BattleView::StartOptions& bopt);
   // Marks in the collection what the open game holds (its recruited characters, elements and key items), after a load and a save.
   void record_slot(const char* why);
+  // Quick Save: writes the OpenCross page's quick.ocsav, with its toast and sound. True when written.
+  bool perform_quick_save();
   // Builds the record pages' knowledge once the scan has finished and hands it to the menu.
   void update_records_info();
 
@@ -741,6 +748,9 @@ class App {
   u64 key_popup_room = 0;
   ui::PauseScreen pause_screen;
   bool pause_ok = false;
+  // Quick Save works only while the field itself is paused.
+  bool pause_block_quick_save_ = false;
+  bool pause_legend_pad_ = false;
   // The choice after a wipe (Retry battle).
   ui::RetryPrompt retry_prompt;
   // RDE's feature icons and the hotkeys / pad buttons of its play-time toggles.

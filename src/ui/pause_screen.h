@@ -41,6 +41,10 @@ class PauseScreen {
   // The World Names value (meaningful only while the row is shown; RDE writes it back only then).
   bool world_row() const { return world_row_; }
   bool world_names() const { return world_names_; }
+  // Quick Save legend: the Select glyph and "Quick Save" at the bottom right.
+  void set_quick_save_legend(bool show) { quick_save_legend_ = show; }
+  void set_legend_pad(bool pad) { legend_pad_ = pad; }
+  void set_classic_menu_font(bool classic) { menu_fonts_.set_classic(classic); }
   // The filter colour of this frame: a counter 0..479 advances once per frame (60 per second here, kept across openings as RDE's
   // global counter is), ramp = counter < 240 ? counter : 480 - counter, t = ramp / 240 * 0.53, colour = (1 - t, 0.47, 0.47 + t).
   void tint(float (&rgb)[3]);
@@ -87,6 +91,15 @@ class PauseScreen {
   import::LangTables lt_;
   import::Lang lang_ = import::Lang::En;
   bool open_ = false, vibration_ = true, world_row_ = false, world_names_ = true;
+  bool quick_save_legend_ = false;
+  bool legend_pad_ = false;
+  font::FontSet menu_fonts_;
+  bool menu_fonts_init_ = false;
+  float legend_ink_mid_ = 50.0f;
+  render::Texture pad_glyph_, key_glyph_;
+  render::TexRef pad_glyph_set_ = {}, key_glyph_set_ = {};
+  int key_glyph_lang_ = -1;
+  void prepare_legend();
   // Frames.
   double counter_ = 0;
   std::chrono::steady_clock::time_point last_{};

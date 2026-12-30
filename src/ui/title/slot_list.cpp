@@ -52,16 +52,30 @@ std::vector<SlotEntry> SlotList::collect(const save::SaveDat& dat, int card_no) 
   return out;
 }
 
-std::vector<std::optional<SlotEntry>> SlotList::collect(const save::OcSaves& page) {
-  std::vector<std::optional<SlotEntry>> out(save::kOcFiles + 1);
-  for (int number = 0; number <= save::kOcFiles; ++number)
+std::vector<std::optional<SlotEntry>> SlotList::collect(const save::OcSaves& page, bool quick_row) {
+  const int count = save_layout::page_row_count(quick_row);
+  std::vector<std::optional<SlotEntry>> out(static_cast<size_t>(count));
+  auto put = [&](int display, int number) {
     if (const save::OcSaves::File* file = page.file(number)) {
       SlotEntry entry;
       entry.card = 0;
       entry.slot = number;
       entry.data = file->data;
-      out[static_cast<size_t>(number)] = std::move(entry);
+      out[static_cast<size_t>(display)] = std::move(entry);
     }
+  };
+  if (quick_row) {
+    const save::OcSaves::File* auto_file = page.file(0);
+    const save::OcSaves::File* quick_file = page.file(save::kOcQuickSave);
+    const bool quick_fileirst = save_layout::quick_save_lists_first(
+        auto_file ? auto_file->data.playtime_frames() : 0, auto_file != nullptr,
+        quick_file ? quick_file->data.playtime_frames() : 0, quick_file != nullptr);
+    put(quick_fileirst ? 1 : 0, 0);
+    put(quick_fileirst ? 0 : 1, save::kOcQuickSave);
+    for (int number = 1; number <= save::kOcFiles; ++number) put(number + 1, number);
+  } else {
+    for (int number = 0; number <= save::kOcFiles; ++number) put(number, number);
+  }
   return out;
 }
 
@@ -71,7 +85,16 @@ bool SlotList::any(const save::SaveDat* dat, const save::OcSaves* page) {
 
 void SlotList::begin(const save::SaveDat* dat, const save::OcSaves* page, import::Lang lang, ArtMode mode, bool plus) {
   for (int card = 0; card < 2; ++card) cards_[static_cast<size_t>(card)] = dat ? collect(*dat, card + 1) : std::vector<SlotEntry>{};
-  rows_ = page ? collect(*page) : std::vector<std::optional<SlotEntry>>(save::kOcFiles + 1);
+  quick_save_first_ = false;
+  if (page && quick_save_slot_) {
+    const save::OcSaves::File* auto_file = page->file(0);
+    const save::OcSaves::File* quick_file = page->file(save::kOcQuickSave);
+    quick_save_first_ = save_layout::quick_save_lists_first(
+        auto_file ? auto_file->data.playtime_frames() : 0, auto_file != nullptr,
+        quick_file ? quick_file->data.playtime_frames() : 0, quick_file != nullptr);
+  }
+  rows_ = page ? collect(*page, quick_save_slot_)
+               : std::vector<std::optional<SlotEntry>>(static_cast<size_t>(save_layout::page_row_count(quick_save_slot_)));
   const u32 language = static_cast<u32>(lang);
   for (auto& entries : cards_)
     for (SlotEntry& entry : entries) entry.ext_names = dat->peek_ext(entry.card, entry.slot, language).names;
@@ -105,7 +128,8 @@ void SlotList::update(const Nav& nav, float dt) {
         const bool any_file = first != rows_.end();
         // The cursor starts on the first file, which is the auto-save when it exists (as the card grid's first box).
         sel_ = any_file ? static_cast<int>(first - rows_.begin()) : 0;
-        top_ = std::clamp(sel_ - save_layout::kPageRows / 2, 0, save::kOcFiles + 1 - save_layout::kPageRows);
+        top_ = std::clamp(sel_ - save_layout::kPageRows / 2, 0,
+                          save_layout::page_row_count(quick_save_slot_) - save_layout::kPageRows);
         phase_ = any_file ? Phase::Files : Phase::NoData;
       } else {
         entries_ = cards_[static_cast<size_t>(card_ - 1)];
@@ -124,7 +148,7 @@ void SlotList::update(const Nav& nav, float dt) {
   auto refused = [&](const SlotEntry& entry) { return plus_ && game::ngplus::refusal(entry.data) != game::ngplus::Refusal::None; };
   // OpenCross page: up / down one row (wrap), left / right one screen; the list scrolls with the cursor.
   if (card_ == 0) {
-    constexpr int kCount = save::kOcFiles + 1;
+    const int kCount = save_layout::page_row_count(quick_save_slot_);
     const int before = sel_;
     if (nav.up) sel_ = (sel_ + kCount - 1) % kCount;
     if (nav.down) sel_ = (sel_ + 1) % kCount;
@@ -444,21 +468,24 @@ void SlotList::draw(DrawList& dl, UiKit& kit) const {
     }
     const u32 sel_c = pack_rgba(192, 120, 0), dim_c = pack_rgba(140, 132, 132);
     const std::u32string empty_text = menu_str(0x801F2E78, "EMPTY");
-    // Leader (auto-save caption on Auto) and first location line of every file; one row scale for the whole page.
+    // Leader (AUTO SAVE / QUICK SAVE captions) and first location line; one row scale for the whole page.
     std::vector<std::pair<std::u32string, std::u32string>> labels(rows_.size());
     float row_scale = sl::kRowScale;
     const float name_w = sl::kRowLocX - sl::kRowNameX - 4.0f;
-    for (size_t file_no = 0; file_no < rows_.size(); ++file_no) {
-      if (!rows_[file_no]) continue;
-      const save::SaveSlot& data = rows_[file_no]->data;
+    for (size_t display = 0; display < rows_.size(); ++display) {
+      if (!rows_[display]) continue;
+      const save::SaveSlot& data = rows_[display]->data;
+      const int file_no = rows_[display]->slot;
       const auto party = data.party();
-      std::u32string name = file_no == 0 && !ps1_rows ? import::utf8_to_u32(sl::auto_save_caption(li))
-                            : party[0] >= 0 && name_of_ ? name_of_(data, rows_[file_no]->ext_names, party[0])
+      std::u32string name =
+          file_no == 0 && !ps1_rows                             ? import::utf8_to_u32(sl::auto_save_caption(li))
+          : file_no == save::kOcQuickSave && !ps1_rows          ? import::utf8_to_u32(sl::quick_save_caption())
+          : party[0] >= 0 && name_of_                           ? name_of_(data, rows_[display]->ext_names, party[0])
                                                         : std::u32string();
       std::replace(name.begin(), name.end(), U'\n', U' ');
-      labels[file_no] = {std::move(name), sl::row_location(location_lines(data).first)};
-      while (ink && !ps1_rows && row_scale > 0.18f && (dl.measure(bnf, labels[file_no].first, row_scale) > canvas_x(name_w) ||
-                                                       dl.measure(bnf, labels[file_no].second, row_scale) > canvas_x(sl::kRowLocW)))
+      labels[display] = {std::move(name), sl::row_location(location_lines(data).first)};
+      while (ink && !ps1_rows && row_scale > 0.18f && (dl.measure(bnf, labels[display].first, row_scale) > canvas_x(name_w) ||
+                                                       dl.measure(bnf, labels[display].second, row_scale) > canvas_x(sl::kRowLocW)))
         row_scale -= 0.01f;
     }
     float name_x = sl::kRowNameX, loc_x = sl::kRowLocX;
@@ -482,14 +509,16 @@ void SlotList::draw(DrawList& dl, UiKit& kit) const {
       }
       ink_text(face_id, x, y, str, col, row_scale, right);
     };
+    const int page_last = static_cast<int>(rows_.size()) - 1;
     for (int i = 0; i < sl::kPageRows; ++i) {
       const int row_no = top_ + i;
-      if (row_no > save::kOcFiles) break;
+      if (row_no > page_last) break;
       const float y = sl::row_y(i);
       const auto& row = rows_[static_cast<size_t>(row_no)];
+      const int file_no = row ? row->slot : sl::page_file_of_row(row_no, quick_save_slot_, quick_save_first_);
       const u32 col = row_no == sel_ ? sel_c : text_c;
       if (row_no == sel_) pointer(sl::kRowCursorX, y - 1.5f);
-      row_text(bnf, sl::kRowNumX, y, import::utf8_to_u32(sl::page_number(row_no)), col);
+      row_text(bnf, sl::kRowNumX, y, import::utf8_to_u32(sl::page_number(file_no)), col);
       if (!row) {
         row_text(bnf, name_x, y, empty_text, row_no == sel_ ? sel_c : dim_c);
         continue;
@@ -515,7 +544,7 @@ void SlotList::draw(DrawList& dl, UiKit& kit) const {
       }
     };
     if (top_ > 0) mark(sl::kRowY0 - 2.0f, true);
-    if (top_ + sl::kPageRows <= save::kOcFiles) mark(sl::row_y(sl::kPageRows - 1) + 10.0f, false);
+    if (top_ + sl::kPageRows <= page_last) mark(sl::row_y(sl::kPageRows - 1) + 10.0f, false);
   } else {
   // Indexed by BOX: the k-th file in directory order.
   std::array<const SlotEntry*, 15> by_slot{};
@@ -573,7 +602,7 @@ void SlotList::draw(DrawList& dl, UiKit& kit) const {
   if (!disc_frames && (cur || card_ == 0)) {
     // Caption: the box FILE's number + 1 (used boxes only; page: the row's number), bn font in every language.
     const std::u32string caption =
-        cmn("File#", "File#") + import::utf8_to_u32(card_ == 0 ? sl::page_caption(sel_) : sl::file_number(cur->slot));
+        cmn("File#", "File#") + import::utf8_to_u32(card_ == 0 ? sl::page_caption(sl::page_file_of_row(sel_, quick_save_slot_, quick_save_first_)) : sl::file_number(cur->slot));
     float cap_scale = sl::kFileCapScale;
     auto fits = [&](const std::u32string& str) { return dl.measure(kit.face_bn(), str, cap_scale) <= canvas_x(sl::kFileCapMaxW); };
     // Page: one size for every number (the widest caption's).
@@ -620,8 +649,10 @@ void SlotList::draw(DrawList& dl, UiKit& kit) const {
   if (cur->card != 0) leader = preview_of_ ? preview_of_(save_data) : std::u32string();
   else if (!party.empty() && party[0] >= 0 && name_of_) leader = name_of_(save_data, cur->ext_names, party[0]);
   // Card 1's CHRONO00 and the page's file 0 are the auto-saves.
-  const bool auto_file = cur->slot == 0 && cur->card <= 1;
-  const std::u32string name = auto_file ? import::utf8_to_u32(sl::auto_save_caption(li)) : leader;
+  const bool quick_file = cur->slot == save::kOcQuickSave && cur->card == 0;
+  const bool auto_file = (cur->slot == 0 && cur->card <= 1) || quick_file;
+  const std::u32string name = quick_file ? import::utf8_to_u32(sl::quick_save_caption())
+                              : auto_file ? import::utf8_to_u32(sl::auto_save_caption(li)) : leader;
   const std::string stars = std::to_string(std::min<int>(save_data.stars_total(), 99)), tb = sl::playtime(save_data.playtime_frames());
   std::string gold;
   {

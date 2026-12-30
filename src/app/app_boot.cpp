@@ -281,6 +281,7 @@ bool App::init_render() {
   ui.qol_interface_rows = [this] {
     if (guide.settings_rows(config)) ui.mark_changed();
   };
+  ui.qol_feature_rows = [this] { draw_menu_features(features::Menu::Qol); };
   ui.add_tab("Mods", [this] {
     bool settings_dirty = false;
     if (render::draw_mods_tab(config, mods, files, &settings_dirty)) {
@@ -533,6 +534,8 @@ void App::init_menus() {
         if (!std::filesystem::exists(bak, ec)) std::filesystem::copy_file(save_path, bak, ec);
         menu.set_save_target(&save_dat, save_path, &oc_saves);
       }
+      menu.set_quick_save_slot(features.enabled(features::kQuickSave));
+      flow.set_quick_save_slot(features.enabled(features::kQuickSave));
     }
     shop_ok = shop.init(ctx, files, sprites, menu_text, tables, lang);
     if (shop_ok) {

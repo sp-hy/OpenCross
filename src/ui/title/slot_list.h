@@ -34,7 +34,8 @@ class SlotList {
   // All decodable slots of `card` (empty when the card is absent), in the card's directory order (= box order).
   static std::vector<SlotEntry> collect(const save::SaveDat& dat, int card = 1);
   // Every file of the OpenCross page, indexed by number (0 = its auto-save).
-  static std::vector<std::optional<SlotEntry>> collect(const save::OcSaves& page);
+  // `quick_row`: the Quick Save row beside the auto-save.
+  static std::vector<std::optional<SlotEntry>> collect(const save::OcSaves& page, bool quick_row = false);
   // True when either card or the page holds a file.
   static bool any(const save::SaveDat* dat, const save::OcSaves* page);
 
@@ -42,6 +43,8 @@ class SlotList {
   // `plus`: the Continue+ list of the New Game+ title: slots whose 2 summary flag bits are set (a
   // cleared save or a New Game+ game) show the menutest message instead of their details and are refused (sfx 0x18).
   void begin(const save::SaveDat* dat, const save::OcSaves* page, import::Lang lang, ArtMode mode, bool plus = false);
+  // Quick Save: the OpenCross page lists the Quick Save beside the auto-save.
+  void set_quick_save_slot(bool on) { quick_save_slot_ = on; }
   bool plus() const { return plus_; }
   void set_mode(ArtMode mode) { mode_ = mode; }
   // A character's name in a saved game: its data, its ext_save.dat names, the character id.
@@ -99,6 +102,8 @@ class SlotList {
   int sel_ = 0, top_ = 0;
   bool picked_ = false, cancelled_ = false;
   bool plus_ = false;
+  bool quick_save_slot_ = false;
+  bool quick_save_first_ = false;
   NameLookup name_of_;
   PreviewLookup preview_of_;
   std::function<void(int)> sfx_;

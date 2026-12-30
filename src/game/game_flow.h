@@ -302,6 +302,7 @@ class GameFlow {
   ui::TitleScreen& title() { return title_; }
   ui::NameEntry& name_entry() { return name_; }
   ui::SlotList& slot_list() { return slots_; }
+  void set_quick_save_slot(bool on) { slots_.set_quick_save_slot(on); }
   const save::SaveDat* save_dat() const { return dat_; }
 
  private:

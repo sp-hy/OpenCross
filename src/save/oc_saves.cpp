@@ -35,6 +35,7 @@ void wr32(Bytes& bytes, size_t offset, u32 value) {
 }  // namespace
 
 std::filesystem::path OcSaves::file_name(int number) {
+  if (number == kOcQuickSave) return "quick.ocsav";
   if (number == 0) return "auto.ocsav";
   char name[16];
   std::snprintf(name, sizeof name, "%03d.ocsav", number);
@@ -96,7 +97,7 @@ void OcSaves::load() {
   files_.clear();
   std::error_code ec;
   if (dir_.empty() || !std::filesystem::is_directory(dir_, ec)) return;
-  for (int number = 0; number <= kOcFiles; ++number) {
+  for (int number = kOcQuickSave; number <= kOcFiles; ++number) {
     const std::filesystem::path path = dir_ / file_name(number);
     if (!std::filesystem::exists(path, ec)) continue;
     try {
@@ -124,7 +125,7 @@ int OcSaves::newest() const {
 }
 
 void OcSaves::write(int number, const SaveSlot& state) {
-  if (number < 0 || number > kOcFiles || dir_.empty()) throw std::runtime_error("OpenCross save: bad file number");
+  if (number < kOcQuickSave || number > kOcFiles || dir_.empty()) throw std::runtime_error("OpenCross save: bad file number");
   File file;
   file.data = state;
   file.data.stamp_preview_party();

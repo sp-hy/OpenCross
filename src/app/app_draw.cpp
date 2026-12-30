@@ -149,9 +149,11 @@ void App::draw_frame(const render::Frame& frame) {
                                                              config.slow_mode && !locked, config.fast_mode && !locked};
     import::Lang icon_lang = import::Lang::En;
     import::parse_lang(config.language, icon_lang);
+    feature_icons.set_toast_top_left(features.value(features::kQuickSave, "ToastTopLeft") != 0);
     feature_icons.draw(frame, vw, vh, active, icon_lang);
   }
   // The pause screen's bars + text go over the filtered picture.
+  if (pause_on) pause_screen.set_classic_menu_font(!platform::art_is_hd(config.art_mode));
   if (pause_on && !(ps1_ui_pass() && ps1_pass_43(frame, vw, vh, &menu_text, [&](const render::Frame& lf) { pause_screen.draw(lf, 1280.0f, 960.0f, true); })))
     pause_screen.draw(frame, vw, vh, true);
 }

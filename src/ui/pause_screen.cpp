@@ -6,6 +6,7 @@
 #include "core/log.h"
 #include "import/ps1_font.h"
 #include "render/camera.h"
+#include "platform/pad_remap.h"
 #include "ui/menu/ps1_art.h"
 
 namespace oc::ui {
@@ -69,6 +70,13 @@ void PauseScreen::shutdown() {
   bar_.destroy();
   white_.destroy();
   wind_.destroy();
+  pad_glyph_set_ = {};
+  key_glyph_set_ = {};
+  pad_glyph_.destroy();
+  key_glyph_.destroy();
+  key_glyph_lang_ = -1;
+  menu_fonts_.reset();
+  menu_fonts_init_ = false;
   linear_.destroy();
   nearest_.destroy();
   ctx_ = nullptr;
@@ -140,6 +148,31 @@ const PauseScreen::Face& PauseScreen::face() {
   return jp_.id != render::kNoFace ? jp_ : latin_;
 }
 
+void PauseScreen::prepare_legend() {
+  if (!quick_save_legend_ || !ctx_ || !vfs_) return;
+  if (!menu_fonts_init_) {
+    menu_fonts_.init(*vfs_, *text_);
+    menu_fonts_init_ = true;
+  }
+  const int slot = lang_ == import::Lang::Jp ? font::kIk : font::kBn;
+  menu_fonts_.prepare(slot, U": Quick Save");
+  if (auto face = font::load(*vfs_, font::member(slot, menu_fonts_.classic())))
+    if (const import::SfGlyph* glyph = face->find('Q')) legend_ink_mid_ = glyph->y_offset + static_cast<float>(glyph->height()) * 0.5f;
+  const auto load = [&](render::Texture& tex, render::TexRef& set, const std::string& path) {
+    set = {};
+    tex.destroy();
+    render::DecodedImage img;
+    if (auto raw = vfs_->read(path); raw && render::decode_image(*raw, img) &&
+                                     tex.create(*ctx_, img.width, img.height, render::TextureFormat::Rgba8, img.rgba.data()))
+      set = render::TexRef(tex, linear_);
+  };
+  if (!pad_glyph_set_) load(pad_glyph_, pad_glyph_set_, "ui/gamepad.png");
+  const int li = std::clamp(static_cast<int>(lang_), 0, 5);
+  if (!key_glyph_set_ || key_glyph_lang_ != li) {
+    key_glyph_lang_ = li;
+    load(key_glyph_, key_glyph_set_, std::string("ui/keyboard_") + "efigsj"[li] + ".png");
+  }
+}
 // Every bar is sized to its text; an option row has the arrows tucked inside its right end (only the middle slice of the art
 // stretches). The purple ramp over the frozen picture is the full-screen shader pass's ramp mode, applied by the host before this draw.
 void PauseScreen::draw(const render::Frame& frame, float vw, float vh, bool resume) {
@@ -154,6 +187,7 @@ void PauseScreen::draw(const render::Frame& frame, float vw, float vh, bool resu
     draw_ps1(frame, vw, vh, resume, title, line, line2);
     return;
   }
+  prepare_legend();
   const Face& font_face = face();
   if (font_face.id != render::kNoFace) {
     text_->prepare(font_face.id, title);
@@ -231,6 +265,40 @@ void PauseScreen::draw(const render::Frame& frame, float vw, float vh, bool resu
   };
   option_row(line, kRowMid, false);
   if (world_row_) option_row(line2, kRow2Mid, true);
+  if (quick_save_legend_) {
+    const int slot = lang_ == import::Lang::Jp ? font::kIk : font::kBn;
+    const bool pad = (legend_pad_ && pad_glyph_set_) || (!key_glyph_set_ && pad_glyph_set_);
+    const render::TexRef glyph = pad ? pad_glyph_set_ : key_glyph_set_;
+    const std::u32string legend = glyph ? U": Quick Save" : U"[Select]: Quick Save";
+    const float scale = font::slot(slot).scale;
+    const bool menu_font = menu_fonts_.face(slot) != render::kNoFace;
+    const float tw = menu_font ? menu_fonts_.measure(slot, legend, scale) : text_w(legend);
+    constexpr float kGlyph = 44.0f, kGap = 8.0f;
+    const float glyph_w = glyph ? kGlyph + kGap : 0.0f;
+    const float left = kCanvasW - 24.0f - tw - glyph_w;
+    const float mid = kCanvasH - 36.0f;
+    const int button = 9;
+    if (pad) {
+      const int cell = platform::pad_glyph_cell(button), column = cell % 13, row = (cell / 13) * 2 + 1;
+      sprites_->draw(glyph, ox + left * zoom, oy + (mid - kGlyph * 0.5f) * zoom, kGlyph * zoom, kGlyph * zoom,
+                     static_cast<float>(column) / 13.0f, static_cast<float>(row) / 4.0f, static_cast<float>(column + 1) / 13.0f,
+                     static_cast<float>(row + 1) / 4.0f, 0xFFFFFFFFu);
+    } else if (glyph) {
+      const int cell = platform::keyboard_cell(platform::kSelectVk);
+      if (cell > 0)
+        sprites_->draw(glyph, ox + left * zoom, oy + (mid - kGlyph * 0.5f) * zoom, kGlyph * zoom, kGlyph * zoom,
+                       static_cast<float>(cell & 15) / 16.0f, static_cast<float>(cell >> 4) / 7.0f,
+                       static_cast<float>((cell & 15) + 1) / 16.0f, static_cast<float>((cell >> 4) + 1) / 7.0f, 0xFFFFFFFFu);
+    }
+    if (menu_font && zoom > 0.0f) {
+      const float x = left + glyph_w;
+      const float y = mid - legend_ink_mid_ * scale * text_->row_scale();
+      menu_fonts_.draw(slot, legend, ox / zoom + x, oy / zoom + y, font::h1(0x808080, 31, 4), scale, font::kLeft, zoom);
+    } else {
+      text_->prepare(font_face.id, legend);
+      text_at(legend, left + glyph_w, mid);
+    }
+  }
   sprites_->end();
 }
 
@@ -271,6 +339,12 @@ void PauseScreen::draw_ps1(const render::Frame& frame, float vw, float vh, bool 
   centred(title, top + kPadY);
   centred(line, top + kPadY + kPitch + kGap);
   if (world_row_) centred(line2, top + kPadY + 2.0f * kPitch + kGap);
+  if (quick_save_legend_) {
+    const std::u32string legend = U"Select: Quick Save";
+    text_->prepare(face_, legend);
+    const float w = width_px(legend), x = kCanvasW / kPx - w - 12.0f, y = kCanvasH / kPx - 28.0f;
+    text_->draw(face_, legend, vx(x), vy(y), render::pack_rgba(255, 255, 255), scale, style);
+  }
   sprites_->end();
 }
 

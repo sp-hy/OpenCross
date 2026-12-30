@@ -246,7 +246,10 @@ struct MainMenu::Impl {
   // dial needle: current angle, the settled selection, the 0..10 easing step, the list the angle belongs to
   int hand_angle = 0, hand_settled = 0, hand_step = 0, hand_list = -1;
   std::array<SavePrev, 15> prev{};
-  std::array<SavePrev, save::kOcFiles + 1> page_prev{};
+  // With quick_save_slot the rows are the auto-save and the Quick Save (save_layout::page_file_of_row), then files 1..100.
+  std::array<SavePrev, save::kOcFiles + 2> page_prev{};
+  bool quick_save_slot = false;
+  bool quick_save_first = false;
   // transient message
   std::string msg;
   int msg_frames = 0;

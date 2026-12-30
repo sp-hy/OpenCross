@@ -56,6 +56,30 @@ void App::apply_audio_config() {
   if (voice_player) voice_player->set_enabled(config.voices);
 }
 
+// Only the toggled feature changes now; Mods tab edits still wait for a restart.
+void App::refresh_feature(int id) {
+  const std::vector<features::ModInput> inputs = with_mods() ? mods.feature_inputs() : std::vector<features::ModInput>{};
+  const features::Resolved now = features::resolve(inputs, config.features);
+  features.values[id] = now.values.at(id);
+  features.sources[id] = now.sources.at(id);
+  apply_feature_runtime();
+}
+
+void App::set_feature_value(int id, const char* key, int value) {
+  const features::Feature* feature = features::find(features::table(), id);
+  if (!feature || !feature->section || !*feature->section) return;
+  const std::string name = std::string(feature->section) + "." + key;
+  const auto entry = std::find_if(config.features.begin(), config.features.end(), [&](const auto& each) { return each.first == name; });
+  if (entry != config.features.end()) entry->second = std::to_string(value);
+  else config.features.emplace_back(name, std::to_string(value));
+  refresh_feature(id);
+}
+
+void App::apply_feature_runtime() {
+  if (menu_ok) menu.set_quick_save_slot(features.enabled(features::kQuickSave));
+  if (flow_ready) flow.set_quick_save_slot(features.enabled(features::kQuickSave));
+}
+
 // Art mode switch (F6, the Esc options overlay, route `art`): a pure rendering swap everywhere. Nothing is reloaded or
 // restarted - field room (title room included), battle, results, menus, shops - each part only rebuilds its art for the new mode.
 // Modded = HD art + the mod overlay: the VFS is re-pointed (hd mode + overlay) and HD <-> Modded / mod list edits force the same swap.
@@ -363,6 +387,16 @@ void App::apply_flow_action(const game::FlowAction& flow_action) {
 // The pad's Start opens it on the release of a short press (a long one opens the settings window) and closes it on the press.
 bool App::pause_modal(const platform::Input& in) {
   if (!pause_ok) return false;
+  {
+    bool pad = false, key = false;
+    if (in.pad_connected)
+      for (const bool pressed : in.pad_pressed) pad = pad || pressed;
+    for (const bool pressed : in.key_pressed) key = key || pressed;
+    if (key) pause_legend_pad_ = false;
+    if (pad) pause_legend_pad_ = true;
+    if (!in.pad_connected) pause_legend_pad_ = false;
+    pause_screen.set_legend_pad(pause_legend_pad_);
+  }
   const bool start_edge = in.key_pressed[platform::kStartKey] || start_tap;
   if (!pause_screen.active()) {
     // Not over the title scene (its logo / attract movies) or the title's own screens (menu, slot list, name entry).
@@ -384,6 +418,9 @@ bool App::pause_modal(const platform::Input& in) {
   const bool close = in.key_pressed[platform::kStartKey] || platform::action_pressed(in, platform::Action::Cancel) ||
                      (in.pad_connected && (in.pad_pressed[SDL_GAMEPAD_BUTTON_START] || in.pad_pressed[SDL_GAMEPAD_BUTTON_EAST]));
   if (const int sfx = pause_screen.input(dx, dy, confirm_edge(in), close)) ui_sfx(sfx);
+  // Quick Save: Select (K / pad Back) while the field is paused.
+  const bool select_edge = in.key_pressed[platform::kSelectKey] || (in.pad_connected && in.pad_pressed[SDL_GAMEPAD_BUTTON_BACK]);
+  if (select_edge && features.enabled(features::kQuickSave) && pause_screen.active() && !pause_block_quick_save_) perform_quick_save();
   // The Start press that closed it neither reopens it on its release nor opens the settings window when held.
   if (close && !pause_screen.active()) start_held = false;
   // Switching vibration on gives a test pulse.
@@ -400,6 +437,10 @@ void App::open_pause() {
   pause_screen.set_language(lang);
   const bool world_row = world_ok && world.vm().var(script::var::kScenario) >= 0x34 && world.vm().var(0x50) != 0;
   pause_screen.open(world.game_state().option(ui::opt::kVibration), world_row, world_ok && world.vm().var(0x52) != 0);
+  const bool over_battle = battle_ok || battle_in_field;
+  const bool over_results = results_ok && results.active();
+  pause_block_quick_save_ = over_battle || over_results || movie_open;
+  pause_screen.set_quick_save_legend(features.enabled(features::kQuickSave) && !pause_block_quick_save_);
 }
 
 // Whatever is running stops, and the game starts over from the boot logo in this process.
