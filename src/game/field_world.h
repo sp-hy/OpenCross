@@ -1047,7 +1047,9 @@ class FieldWorld final : public script::FieldHost {
   bool camera_override() const;
   // the 5F entity while camera_override(), else the controlled entity
   int camera_entity() const;
-  bool controls_free(bool menu_request = false) const;
+  // `through_message`: a plain message (no choice, no number entry) does not take the controls, nor does the speaker's running action.
+  bool controls_free(bool menu_request = false, bool through_message = false) const;
+  bool plain_messages_only() const;
   int pad_heading(bool& run) const;
   bool blocked_by_solids(int player, float x, float z, float old_x, float old_z);
   // a solid non-party actor whose current spot touches the controlled entity: a velocity step ending there is taken back

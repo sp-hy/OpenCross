@@ -382,6 +382,8 @@ class DialogueDemo {
   // Number entry ({input(n)}) of the open message, started from script variable 0x18 (the digit-entry result) at show(); while it takes
   // input, update() writes its value back to that variable every frame. See DialogueBox::start_digits.
   bool digit_entry() const;
+  // The open message is an in-window choice (E1 was applied).
+  bool line_choice() const;
   void move_digit(int step, int shift);
   void set_portrait(int id, std::string name = {});
   void set_portrait_flags(bool on, bool left);
