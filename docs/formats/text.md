@@ -408,6 +408,8 @@ The executable holds one container at file offset `0x4803C` (the JP build's is a
 | 2 | 1536 | battle strings: three entries per element (target, two description lines) | `sysmes` 0x1A (the two lines joined with `\n` in the first) | 26 |
 | 3 | 8 | button names (`○ button` ...) | `sysmes` 0x1B (empty in EN) | 27 |
 | 4 | 512 | elements and techs | `sysmes` 0x17 | 23 |
+
+Razzly's tech rows (element ids 199..201) are shown through `data::tech_label`. A row that already starts with the tech glyph is shown as stored. Any other row gets the glyph and her short name (`{RAZ%}`: the first 3 characters of her name, JP 2). Japanese joins the short name and the row directly; the other languages put a hyphen between them. English `Star` reads `Raz-Star`, Japanese `リンスター` reads `ラズリンスター`, and French `βÉtoile de fée` stays `Étoile de fée` after the glyph.
 | 5 | 65 | key items | `sysmes` 0x18 | 24 |
 | 6 | 256 | enemy names | `sysmes` 0x19 | 25 |
 | 7..54 | 23 (table 38: 52) | dialect forms for `12 n`, n = table - 6 | `mesgen_en.csv` | none (JP tables 2..22 are the JP grammar forms, 66 rows by character id + 1, read by `12 n` as table `n + 1`) |

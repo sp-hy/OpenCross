@@ -2,6 +2,7 @@
 // settings, runs the Debug tab's requests, advances the game in its current mode (route / replay / boot logo / battle / sweep /
 // field), composes the frame and applies what the Esc options window changed.
 #include "app/app.h"
+#include "data/char_name.h"
 
 #include <SDL3/SDL_gamepad.h>
 #include <SDL3/SDL_scancode.h>
@@ -322,6 +323,7 @@ void App::rde_toggle_keys() {
 
 // The live [Video] settings read every frame, so the overlay's changes apply at once.
 void App::frame_settings() {
+  data::set_razzly_prefix(data::own_name(data::kRazzly, char_names(), false), lang);
   // Room edge fade / texture filters of the field view (Graphics tab).
   if (world_ok) {
     world.view().bg_linear = config.filter_rooms == platform::TexFilter::Bilinear;

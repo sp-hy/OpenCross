@@ -354,7 +354,7 @@ struct BattleResults::Impl {
     return name.empty() ? import::utf8_to_u32(tables->item_name(id)) : name;
   }
   std::u32string element_name(int id) {
-    if (const std::string* row = lt.sysmes((0x17u << 16) | static_cast<u32>(id), lang); row && !row->empty()) return import::utf8_to_u32(*row);
+    if (const std::string* row = lt.sysmes((0x17u << 16) | static_cast<u32>(id), lang); row && !row->empty()) return import::utf8_to_u32(data::tech_label(id, *row));
     return import::utf8_to_u32(tables->element_name(id));
   }
   // cmnmes: JP key -> language column; untranslated = the EN word.

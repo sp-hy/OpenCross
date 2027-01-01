@@ -387,6 +387,26 @@ void test_char_names() {
   names.lang = import::Lang::En;
   CHECK(data::learned_tech_name(names) == U"Mojoy");
 
+  const std::string glyph = "\xCE\xB2";
+  data::set_razzly_prefix(U"Razzly", import::Lang::En);
+  CHECK(data::tech_label(199, "Star") == glyph + "Raz-Star");
+  CHECK(data::tech_label(201, "Flower") == glyph + "Raz-Flower");
+  CHECK(data::tech_label(200, "{RAZ%}-Heart") == glyph + "Raz-Heart");
+  CHECK(data::tech_label(199, glyph + "Raz-Star") == glyph + "Raz-Star");
+  CHECK(data::tech_label(198, "Star") == "Star");
+  data::set_razzly_prefix(U"ラズリー", import::Lang::Jp);
+  CHECK(data::tech_label(199, "リンスター") == glyph + "ラズリンスター");
+  CHECK(data::tech_label(200, "リンハート") == glyph + "ラズリンハート");
+  data::set_razzly_prefix(U"Roselia", import::Lang::Fr);
+  CHECK(data::tech_label(199, glyph + "Étoile de fée") == glyph + "Étoile de fée");
+  data::set_razzly_prefix(U"Razzly", import::Lang::It);
+  CHECK(data::tech_label(199, glyph + "Stella stellina") == glyph + "Stella stellina");
+  data::set_razzly_prefix(U"Lazuli", import::Lang::Es);
+  CHECK(data::tech_label(199, glyph + "Estrella feérica") == glyph + "Estrella feérica");
+  data::set_razzly_prefix(U"Razzly", import::Lang::De);
+  CHECK(data::tech_label(199, "Stern") == glyph + "Raz-Stern");
+  data::set_razzly_prefix(U"", import::Lang::En);
+
   CHECK(data::line_speaker(0, true) == 0x31);
   CHECK(data::line_speaker(0, false) == 0);
   CHECK(data::line_speaker(7, true) == 7);

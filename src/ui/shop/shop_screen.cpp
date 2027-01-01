@@ -233,7 +233,7 @@ struct ShopScreen::Impl {
     return name.empty() ? utf32(tables->item_name(id)) : name;
   }
   std::u32string element_name(int id) {
-    if (const std::string* name = lang_tables.sysmes((0x17u << 16) | static_cast<u32>(id), lang); name && !name->empty()) return utf32(*name);
+    if (const std::string* name = lang_tables.sysmes((0x17u << 16) | static_cast<u32>(id), lang); name && !name->empty()) return utf32(data::tech_label(id, *name));
     return utf32(tables->element_name(id));
   }
   const std::map<int, std::u32string>* custom_names = nullptr;
