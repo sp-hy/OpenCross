@@ -17,6 +17,7 @@ This folder documents the engine, the file formats it reads, and how its behavio
 - Never touch a real save folder (`Documents\My Games\...\Steam\<id>`); test with forged saves under `tmp\` or `[Paths] SaveDir`.
 - Test windows take no focus, open behind every other window and play no sound (`OC_QUIET=1`; the route runner and `ocbattleview --frames` set it). A direct `opencross` or `ocbattleview` launch without it opens in front.
 - Use an editor that preserves line endings; several files have mixed endings, and a bulk `sed -i` flips them (compare `git diff -w --stat` with `git diff --stat`). Keep `tmp\` clean.
+- Open your own pull requests and write the title and description yourself, in your own words: what the change does, why it is needed and how you tested it. AI agents may help with the code, but they must not push the PR branch, create or edit the PR, or draft any of its text. The description is how the maintainer knows you understand the change and can answer for it in review; if you cannot explain it yourself, it is not ready to submit.
 
 ## 2. Repository layout
 
