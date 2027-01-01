@@ -12,6 +12,8 @@
 namespace oc::save {
 
 inline constexpr int kOcFiles = 100;
+// The Quick Save file (quick.ocsav), listed beside the auto-save while Quick Save is on.
+inline constexpr int kOcQuickSave = -1;
 
 class OcSaves {
  public:
@@ -27,7 +29,7 @@ class OcSaves {
   // Reads every file of the folder (a missing folder = an empty page; unreadable files are skipped with a warning).
   void load();
   bool empty() const { return files_.empty(); }
-  // number 0 = the auto-save, 1..100 = the files; null when absent.
+  // number 0 = the auto-save, 1..100 = the files, kOcQuickSave = the Quick Save; null when absent.
   const File* file(int number) const;
   // The newest manual file (0 when there is none).
   int newest() const;

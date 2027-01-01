@@ -5,6 +5,7 @@
 // bn_70 / kb_70 scales are measured from the HD frames. All values are PS1 px of the 640 mode.
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <cstdio>
 #include <string>
 #include <string_view>
@@ -98,7 +99,12 @@ inline int location_key(int scenario) {
 // which the widest (page_caption_widest) fits the detail frame's tab gap (frame 84: no top border from x + 8 to x + 61, ink from
 // kFileCapX up to kFileCapMaxW wide).
 constexpr float kFileCapMaxW = 47;
-inline std::string page_caption(int number) { return number == 0 ? " Auto" : " " + std::to_string(number); }
+// Page file -1 is the Quick Save (save::kOcQuickSave).
+inline std::string page_caption(int number) {
+  if (number == 0) return " Auto";
+  if (number == -1) return " QS";
+  return " " + std::to_string(number);
+}
 inline const char* const kPageCaptionWidest[2] = {" 100", " Auto"};
 // The page's captions ("OpenCross", "File# N") are centred on their frame's top border at whatever scale they fit: the double line's centre
 // lies 3.85 px below the frame's y (frames 64 and 84), the bn cap height is 24 px per unit scale (both measured on the HD frames).
@@ -110,14 +116,30 @@ inline std::u32string row_location(std::u32string line) {
     line.pop_back();
   return line;
 }
-// Row number: "Auto" / "001".
+// Row number: "Auto" / "QS" (Quick Save) / "001".
 inline std::string page_number(int number) {
   if (number == 0) return "Auto";
+  if (number == -1) return "QS";
   char buffer[8];
   std::snprintf(buffer, sizeof buffer, "%03d", number);
   return buffer;
 }
 
+// OpenCross page rows. With the Quick Save row, rows 0 and 1 are the auto-save and the Quick Save (the one with more play time first),
+// then files 1..100.
+inline int page_row_count(bool quick_row) { return 101 + (quick_row ? 1 : 0); }
+inline int page_file_of_row(int row, bool quick_row, bool quick_first = false) {
+  if (!quick_row) return row;
+  if (row <= 0) return quick_first ? -1 : 0;
+  if (row == 1) return quick_first ? 0 : -1;
+  return row - 1;
+}
+// The Quick Save lists first when it has more play time than the auto-save or is the only one of the two.
+inline bool quick_save_lists_first(std::uint32_t auto_frames, bool auto_ok, std::uint32_t quick_frames, bool quick_ok) {
+  if (!quick_ok) return false;
+  if (!auto_ok) return true;
+  return quick_frames > auto_frames;
+}
 // Detail-panel name: the leader's name, or the auto-save box (slot 0) caption - two lines in FR / IT / DE / ES.
 // w = trunc(Measure(L == 5 ? kb : bn, text, 0.35) / 2) (sx = 2 on the 640 screen, the widest line); w > 97: scale *= 97 / w and
 // Y += k - k * 97 / w canvas px (k 28, JP 32); then line by line, pitch 16 * sy, minus 5 canvas px for the auto-save caption, which
@@ -127,6 +149,7 @@ inline const char* auto_save_caption(int lang) {
                                            "\xE3\x82\xAA\xE3\x83\xBC\xE3\x83\x88\xE3\x82\xBB\xE3\x83\xBC\xE3\x83\x96"};
   return kCaptions[lang < 0 || lang > 5 ? 0 : lang];
 }
+inline const char* quick_save_caption() { return "QUICK SAVE"; }
 struct NameFit {
   float mul = 1;    // scale factor (shrink to 97)
   float dy = 0;     // canvas px added to the first line

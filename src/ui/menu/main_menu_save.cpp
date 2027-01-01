@@ -47,12 +47,27 @@ void MainMenu::Impl::load_previews() {
   prev.fill({});
   page_prev.fill({});
   if (save_card == 0) {
-    for (int number = 0; page && number <= save::kOcFiles; ++number)
+    auto fill_file = [&](int display, int number) {
+      if (!page) return;
       if (const save::OcSaves::File* file = page->file(number)) {
-        SavePrev& row = page_prev[static_cast<size_t>(number)];
+        SavePrev& row = page_prev[static_cast<size_t>(display)];
         row = preview_of(file->data, number, 0);
         row.leader = saved_leader(file->data, page->peek_ext(number, static_cast<u32>(lang)).names);
       }
+    };
+    if (quick_save_slot) {
+      const save::OcSaves::File* auto_file = page ? page->file(0) : nullptr;
+      const save::OcSaves::File* quick_file = page ? page->file(save::kOcQuickSave) : nullptr;
+      quick_save_first = save_layout::quick_save_lists_first(
+          auto_file ? auto_file->data.playtime_frames() : 0, auto_file != nullptr,
+          quick_file ? quick_file->data.playtime_frames() : 0, quick_file != nullptr);
+      fill_file(quick_save_first ? 1 : 0, 0);
+      fill_file(quick_save_first ? 0 : 1, save::kOcQuickSave);
+      for (int number = 1; number <= save::kOcFiles; ++number) fill_file(number + 1, number);
+    } else {
+      quick_save_first = false;
+      for (int number = 0; number <= save::kOcFiles; ++number) fill_file(number, number);
+    }
     return;
   }
   if (!save_dat) return;
@@ -139,16 +154,18 @@ void MainMenu::Impl::update_save(const Nav& nav) {
           page_top = memory.top;
           return;
         }
-        page_cur = 1;
+        page_cur = quick_save_slot ? 2 : 1;
         if (load_mode) {
           page_cur = 0;
-          for (int row = 0; row <= save::kOcFiles; ++row)
+          const int last = save_layout::page_row_count(quick_save_slot) - 1;
+          for (int row = 0; row <= last; ++row)
             if (page_prev[static_cast<size_t>(row)].used) {
               page_cur = row;
               break;
             }
         }
-        page_top = std::clamp(page_cur - save_layout::kPageRows / 2, 0, save::kOcFiles + 1 - save_layout::kPageRows);
+        page_top = std::clamp(page_cur - save_layout::kPageRows / 2, 0,
+                              save_layout::page_row_count(quick_save_slot) - save_layout::kPageRows);
         return;
       }
       save_cur = save_card == 1 ? 0 : -1;
@@ -189,7 +206,7 @@ void MainMenu::Impl::update_save(const Nav& nav) {
   }
   bool used = false;
   if (save_card == 0) {
-    constexpr int kCount = save::kOcFiles + 1;
+    const int kCount = save_layout::page_row_count(quick_save_slot);
     const int before = page_cur;
     if (nav.up) page_cur = (page_cur + kCount - 1) % kCount;
     if (nav.down) page_cur = (page_cur + 1) % kCount;
@@ -199,7 +216,9 @@ void MainMenu::Impl::update_save(const Nav& nav) {
     page_top = std::clamp(page_top, std::max(0, page_cur - save_layout::kPageRows + 1), page_cur);
     page_memory[load_mode ? 1 : 0] = {page_cur, page_top};
     if (!nav.ok) return;
-    if (!load_mode && page_cur == 0) {
+    // The auto-save and Quick Save rows can only be loaded.
+    const int file_no = save_layout::page_file_of_row(page_cur, quick_save_slot, quick_save_first);
+    if (!load_mode && file_no <= 0) {
       sfx(0x18);
       return;
     }
@@ -236,7 +255,8 @@ void MainMenu::Impl::update_save(const Nav& nav) {
 // Load: the host picks the request up (take_load_request) after the menu closed and starts the slot like Continue does. A card file
 // that fails the checksum loads nothing and shows the corrupted message.
 void MainMenu::Impl::do_load() {
-  const SavePrev& file = save_card == 0 ? page_prev[static_cast<size_t>(std::clamp(page_cur, 0, save::kOcFiles))]
+  const int page_last = save_layout::page_row_count(quick_save_slot) - 1;
+  const SavePrev& file = save_card == 0 ? page_prev[static_cast<size_t>(std::clamp(page_cur, 0, page_last))]
                                         : prev[static_cast<size_t>(std::clamp(load_cur, 0, 14))];
   if (!file.used || (save_card == 0 ? !page : !save_dat)) {
     sfx(0x18);
@@ -284,17 +304,18 @@ void MainMenu::Impl::end_saving() {
 // cards, the file itself for the page); a no-op without a host.
 void MainMenu::Impl::do_save() {
   if (save_card == 0) {
-    if (!page || page_cur < 1 || page_cur > save::kOcFiles) {
+    const int file_no = save_layout::page_file_of_row(page_cur, quick_save_slot, quick_save_first);
+    if (!page || file_no < 1 || file_no > save::kOcFiles) {
       sfx(0x18);
       return;
     }
     try {
-      page->write(page_cur, gs->slot);
+      page->write(file_no, gs->slot);
       saved = true;
       load_previews();
-      begin_saving("Saving to OpenCross file " + save_layout::page_number(page_cur) + "...");
+      begin_saving("Saving to OpenCross file " + save_layout::page_number(file_no) + "...");
     } catch (const std::exception& error) {
-      log::warn("menu: OpenCross save {}: {}", page_cur, error.what());
+      log::warn("menu: OpenCross save {}: {}", file_no, error.what());
       sfx(0x18);
       say("Failed to save to OpenCross. Please try again.");
     }
@@ -508,32 +529,37 @@ void MainMenu::Impl::build_save() {
     const u32 dim = rgb(140, 132, 132);
     const std::u32string empty_text = utf32(menu_str(0x801F2E78, "EMPTY"));
     auto face_of = [&](const std::u32string& str) { return glyphs_ok(str) || face_kb == render::kNoFace ? face_gn : face_kb; };
-    // Leader (auto-save caption on Auto) and first location line of every file; one row scale for the whole page.
-    std::vector<std::pair<std::u32string, std::u32string>> labels(page_prev.size());
+    // Leader (AUTO SAVE / QUICK SAVE captions) and first location line; one row scale for the whole page.
+    const int page_last = sl::page_row_count(quick_save_slot) - 1;
+    std::vector<std::pair<std::u32string, std::u32string>> labels(static_cast<size_t>(page_last + 1));
     float row_scale = sl::kRowScale;
     const float name_w = sl::kRowLocX - sl::kRowNameX - 4.0f;
-    for (size_t number = 0; number < page_prev.size(); ++number) {
-      const SavePrev& row = page_prev[number];
+    for (int display = 0; display <= page_last; ++display) {
+      const SavePrev& row = page_prev[static_cast<size_t>(display)];
       if (!row.used) continue;
-      std::u32string name = number == 0 ? utf32(sl::auto_save_caption(lang_index())) : row.leader;
+      const int file_no = sl::page_file_of_row(display, quick_save_slot, quick_save_first);
+      std::u32string name = file_no == 0 ? utf32(sl::auto_save_caption(lang_index()))
+                            : file_no == save::kOcQuickSave ? utf32(sl::quick_save_caption())
+                                                           : row.leader;
       std::replace(name.begin(), name.end(), U'\n', U' ');
-      labels[number] = {std::move(name), sl::row_location(utf32(location_lines(row.scenario).first))};
-      for (const std::u32string* str : {&labels[number].first, &labels[number].second}) {
+      labels[static_cast<size_t>(display)] = {std::move(name), sl::row_location(utf32(location_lines(row.scenario).first))};
+      for (const std::u32string* str : {&labels[static_cast<size_t>(display)].first, &labels[static_cast<size_t>(display)].second}) {
         const render::FaceId face_id = face_of(*str);
         text->prepare(face_id, *str);
-        const float width = str == &labels[number].first ? name_w : sl::kRowLocW;
+        const float width = str == &labels[static_cast<size_t>(display)].first ? name_w : sl::kRowLocW;
         while (row_scale > 0.18f && text->measure(face_id, *str, row_scale) > PX(width)) row_scale -= 0.01f;
       }
     }
     auto label = [&](float x, float y, const std::u32string& str, u32 colour) { HT(face_of(str), x, y, str, colour, row_scale); };
     for (int i = 0; i < sl::kPageRows; ++i) {
       const int number = page_top + i;
-      if (number > save::kOcFiles) break;
+      if (number > page_last) break;
       const float y = sl::row_y(i);
       const SavePrev& row = page_prev[static_cast<size_t>(number)];
+      const int file_no = sl::page_file_of_row(number, quick_save_slot, quick_save_first);
       const u32 colour = number == page_cur ? kSel : kText;
       if (number == page_cur) tri(sl::kRowCursorX, y - 1.5f, true);
-      HL(sl::kRowNumX, y, utf32(sl::page_number(number)), colour, row_scale);
+      HL(sl::kRowNumX, y, utf32(sl::page_number(file_no)), colour, row_scale);
       if (!row.used) {
         HL(sl::kRowNameX, y, empty_text, number == page_cur ? kSel : dim, row_scale);
         continue;
@@ -546,11 +572,11 @@ void MainMenu::Impl::build_save() {
       HT(face_kb != render::kNoFace ? face_kb : face_gn, sl::kRowStarsX, y, utf32(std::to_string(std::min(row.stars, 99))), star_c, row_scale);
     }
     if (page_top > 0) scroll_arrow(sl::kRowMarkX - 4.5f, sl::kRowY0 - 3.0f, true);
-    if (page_top + sl::kPageRows <= save::kOcFiles) scroll_arrow(sl::kRowMarkX - 4.5f, sl::row_y(sl::kPageRows - 1) + 10.0f, false);
+    if (page_top + sl::kPageRows <= page_last) scroll_arrow(sl::kRowMarkX - 4.5f, sl::row_y(sl::kPageRows - 1) + 10.0f, false);
     if (save_phase != 4) {
       Frame(84, sl::kDetailX, sl::kDetailY);
       // One size for every number: the widest caption's.
-      const std::u32string caption = capt("File#", "File#") + utf32(sl::page_caption(page_cur));
+      const std::u32string caption = capt("File#", "File#") + utf32(sl::page_caption(sl::page_file_of_row(page_cur, quick_save_slot, quick_save_first)));
       float scale = sl::kFileCapScale;
       for (const char* widest : sl::kPageCaptionWidest) {
         const std::u32string str = capt("File#", "File#") + utf32(widest);
@@ -653,8 +679,9 @@ void MainMenu::Impl::build_save() {
       avatar(cp.party[static_cast<size_t>(i)], PX(sl::kFaceX + sl::kFaceStep * static_cast<float>(i)), PY(sl::kFaceY), PX(sl::kFace), PY(sl::kFace));
   const std::u32string leader = cp.leader;
   // The auto-save FILES (card 1's CHRONO00, the page's file 0) show their caption wherever their box is.
-  const bool auto_file = cp.slot == 0 && save_card <= 1;
-  const std::u32string name = auto_file ? utf32(sl::auto_save_caption(lang_index())) : leader;
+  const bool quick_file = cp.slot == save::kOcQuickSave && save_card == 0;
+  const bool auto_file = (cp.slot == 0 && save_card <= 1) || quick_file;
+  const std::u32string name = quick_file ? utf32(sl::quick_save_caption()) : auto_file ? utf32(sl::auto_save_caption(lang_index())) : leader;
   const std::string stars = std::to_string(std::min(cp.stars, 99)), tb = sl::playtime(cp.frames);
   std::string gold = grouped_gold(cp.gold);
   gold.erase(0, gold.find_first_not_of(' '));

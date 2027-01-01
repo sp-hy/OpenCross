@@ -64,6 +64,14 @@ void test_table() {
   }
   // The tiers: party swap is the player's, the mod UI a mod's (named in Requires by its section).
   CHECK(features::find(features::table(), "PartySwap")->player && !features::find(features::table(), "ModUi")->player);
+  const features::Resolved defaults = features::resolve({}, {});
+  const features::Feature* feature = features::find(features::table(), "QuickSave");
+  CHECK(feature && feature->id == features::kQuickSave && feature->player && std::string(feature->label) == "Quick Save" && feature->menu == features::Menu::Qol);
+  CHECK(!defaults.enabled(features::kQuickSave));
+  const std::pair<std::string, std::string> on[] = {{"QuickSave.Enabled", "1"}};
+  CHECK(features::resolve({}, on).enabled(features::kQuickSave));
+  CHECK(feature && feature->settings.size() == 2 && std::string(feature->settings[1].label) == "Save Toast Top Left");
+  CHECK(defaults.value(features::kQuickSave, "ToastTopLeft") == 0);
 }
 
 void test_resolve() {

@@ -370,6 +370,7 @@ void MainMenu::set_save_target(save::SaveDat* dat, std::filesystem::path out, sa
   impl_->page = page;
   impl_->save_out = std::move(out);
 }
+void MainMenu::set_quick_save_slot(bool on) { impl_->quick_save_slot = on; }
 void MainMenu::set_sfx(std::function<void(int)> fn) { impl_->sfx_fn = std::move(fn); }
 void MainMenu::set_sfx_layer(std::function<void(int, u32)> fn) { impl_->sfx_layer_fn = std::move(fn); }
 void MainMenu::set_save_locked(bool on) { impl_->save_locked = on; }

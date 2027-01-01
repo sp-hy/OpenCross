@@ -348,6 +348,12 @@ void test_box_icons() {
   // cursor + 1 > the largest n: own face.
   CHECK(sl::box_icon(0, 1, 5, 2) == 1);
   CHECK(sl::file_number(1) == "  2");
+  // The Quick Save row of the OpenCross page.
+  CHECK(sl::page_row_count(false) == 101 && sl::page_row_count(true) == 102);
+  CHECK(sl::page_file_of_row(5, false) == 5 && sl::page_file_of_row(1, true) == -1 && sl::page_file_of_row(2, true) == 1);
+  CHECK(sl::page_file_of_row(0, true, true) == -1 && sl::page_file_of_row(1, true, true) == 0);
+  CHECK(sl::quick_save_lists_first(10, true, 20, true) && !sl::quick_save_lists_first(20, true, 20, true) && !sl::quick_save_lists_first(10, true, 0, false));
+  CHECK(sl::page_number(-1) == "QS" && sl::page_caption(-1) == " QS");
   // Saving screen: card holding files 00 01 02 04 in boxes 0..3. A new save on the empty box 5 shows file 03's face there; an
   // overwrite of box 2 (after 03 was written) draws file 05, whose rule gives the cursor's own face; a full card draws nothing.
   std::array<bool, 15> used{};

@@ -76,6 +76,8 @@ class MainMenu {
   // Save screen target: slots are read from / written to card 1 of `dat`; `out` is where save() writes it.
   // `page`: the OpenCross save page (null = the memory cards only).
   void set_save_target(save::SaveDat* dat, std::filesystem::path out, save::OcSaves* page = nullptr);
+  // Quick Save: the OpenCross page lists the Quick Save beside the auto-save.
+  void set_quick_save_slot(bool on);
   // Sound hook: 1 cursor, 8 confirm, 6 cancel, 0x18 denied, 0x17 placed, 0x48 equipped.
   void set_sfx(std::function<void(int)> fn);
   // A second sound played with the first on its own sound mask (id, mask), so the two do not cut each other.

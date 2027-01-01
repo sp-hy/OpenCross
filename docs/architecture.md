@@ -511,7 +511,7 @@ All in `src/audio/`; output is 48 kHz stereo float.
 | `opencross.log` next to the exe (with `--config`, `<config name>.log` beside that ini) | always for `--config` runs and Debug builds; otherwise only with `[Debug] Log` (Debug tab checkbox, default off) |
 | `<save dir>\save.dat` | created on first boot with two formatted cards; rewritten by saves and the auto-save (temp file, then rename) |
 | `save.dat.ocbak` | one-time copy of `save.dat`, made by `init_menus` when absent |
-| `<save dir>\OpenCross\auto.ocsav` and `001.ocsav` to `100.ocsav` | the OpenCross save page (`<name>_OpenCross` for another `[Paths] SaveFile`) |
+| `<save dir>\OpenCross\auto.ocsav` and `001.ocsav` to `100.ocsav`, `quick.ocsav` | the OpenCross save page (`<name>_OpenCross` for another `[Paths] SaveFile`) |
 | `<save dir>\OpenCross\dialogue_log.txt` | the dialogue log (`[Game] OpenCrossMenu`; never written by a `--config` run): an entry appended per finished message window and loaded game, rewritten with the newest 1,000 once it holds 2,000 and by the log window's Clear log; a file that cannot be read is renamed `dialogue_log.txt.bad` |
 | `<save dir>\OpenCross\collection.dat` | the record pages' collection (`[Game] OpenCrossMenu`; never written by a `--config` run): rewritten when a field battle, a load or a save adds to it and by the Chronicle's Reset; a file that cannot be read is renamed `collection.dat.bad` |
 | `<save dir>\OpenCross\wide\<key>.ocx` | a slot's side file (element ids past 511), written with any slot that has such ids, card or page |

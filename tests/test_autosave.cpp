@@ -154,6 +154,11 @@ static void test_page() {
   host.battles = 0;
   CHECK(again.read_ext(7, 1).names == names && host.battles == 42);
   CHECK(again.read_ext(7, 0).names.empty());
+  // The Quick Save has a file of its own and is never the newest manual file.
+  again.write(save::kOcQuickSave, st);
+  CHECK(std::filesystem::exists(dir / "quick.ocsav"));
+  again.load();
+  CHECK(again.file(save::kOcQuickSave) && again.file(save::kOcQuickSave)->data.gold() == 4321 && again.newest() == 100);
   // A damaged file is skipped.
   {
     Bytes bytes = save::OcSaves::serialize(st, {});

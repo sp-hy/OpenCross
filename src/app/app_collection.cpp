@@ -5,6 +5,7 @@
 // skipped, and a --config run (routes, tests) records in memory and never writes the file.
 #include <imgui.h>
 
+#include <exception>
 #include <string>
 
 #include "app/app.h"
@@ -65,6 +66,23 @@ void App::record_battle_end(int code) {
   if (changed) save_collection();
 }
 
+bool App::perform_quick_save() {
+  if (!features.enabled(features::kQuickSave) || !flow_ready) return false;
+  const bool field_ok = world_ok && world.view().loaded() && flow.state() == game::FlowState::Field;
+  if (!field_ok && !pause_screen.active()) return false;
+  try {
+    if (world_ok && world.view().loaded()) world.capture_state();
+    oc_saves.write(save::kOcQuickSave, flow.game_state().slot);
+    log::info("quick_save: written OpenCross quick.ocsav");
+    if (feature_icons_ok) feature_icons.show_quick_save();
+    if (ui_sfx) ui_sfx(5);
+    record_slot("quick_save");
+    return true;
+  } catch (const std::exception& error) {
+    log::warn("quick_save failed: {}", error.what());
+    return false;
+  }
+}
 void App::record_slot(const char* why) {
   if (!flow_ready) return;
   if (collection.record_slot(flow.game_state().slot)) {
@@ -104,6 +122,34 @@ void App::update_opencross_menu() {
   if (!config.opencross_menu) return;
   menu.set_enemy_order(scan_service.bestiary());
   update_records_info();
+}
+
+void App::draw_menu_features(features::Menu menu) {
+  using render::ImGuiLayer;
+  ImGuiLayer::section("Added settings");
+  for (const features::Feature& feature : features::table()) {
+    if (!feature.player || feature.menu != menu || feature.settings.empty()) continue;
+    ImGui::PushID(feature.id);
+    const features::Setting& first = feature.settings.front();
+    bool on = features.enabled(feature.id);
+    if (ImGui::Checkbox(feature.label, &on)) {
+      set_feature_value(feature.id, first.key, on ? 1 : 0);
+      ui.mark_changed();
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort) && feature.about && *feature.about) ImGui::SetTooltip("%s", feature.about);
+    // Further on / off settings sit indented under their feature.
+    for (const features::Setting& setting : feature.settings.subspan(1)) {
+      if (setting.min != 0 || setting.max != 1) continue;
+      bool set = features.value(feature.id, setting.key) != 0;
+      ImGui::Indent();
+      if (ImGui::Checkbox(setting.label, &set)) {
+        set_feature_value(feature.id, setting.key, set ? 1 : 0);
+        ui.mark_changed();
+      }
+      ImGui::Unindent();
+    }
+    ImGui::PopID();
+  }
 }
 
 void App::opencross_menu_row() {
