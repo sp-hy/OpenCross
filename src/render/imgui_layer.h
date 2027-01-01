@@ -117,6 +117,8 @@ class ImGuiLayer {
   // Interface section; they call mark_changed() when they edit the config.
   std::function<void()> qol_menu_rows;
   std::function<void()> qol_interface_rows;
+  // QoL checkboxes for features whose destination is that tab. They call mark_changed() when they edit the config.
+  std::function<void()> qol_feature_rows;
 
   // Shared widgets for tab bodies (consistent look across tabs).
   // section: a header line with a rule. begin_panes: side-by-side panes (next_pane() before each pane; one column when narrow),

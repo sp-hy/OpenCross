@@ -60,6 +60,8 @@ class PartyScreen {
   void set_reserve_size(int size);
   // The PartyScreen feature's ReturnToSlot: a pick returns to the slot it filled (game::PartyEditor::set_return_to_slot). Applies from the next open().
   void set_return_to_slot(bool on);
+  // Better Tele-Porter: element-allocation cursor and Member sort. Off leaves the Tele-Porter stock. Applies from the next open().
+  void set_better(bool on);
   // Snapshot of the party, the grid (recruited and not excluded), the lock bitmap, the reserve and the shown records. `held`: more
   // characters locked as the bitmap's are (party swap's TelePorterAnywhere, App::handle_script_menu).
   void open(const GameState& gs, std::span<const int> held = {});

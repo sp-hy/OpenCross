@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <string>
+#include <tuple>
 #include <vector>
 
 #include "core/element_icon.h"
@@ -14,6 +16,8 @@
 #include "import/party_menu.h"
 #include "import/tim.h"
 #include "render/element_icon_draw.h"
+#include "platform/keymap.h"
+#include "platform/pad_remap.h"
 #include "ui/localized_path.h"
 #include "ui/lowres.h"
 #include "ui/menu/game_state.h"
@@ -67,6 +71,10 @@ struct Rec {
   // The six stats in the screen's order.
   std::array<int, 6> st{};
   int innate = 0, portrait = 0, body = 0;
+  // Better Tele-Porter's sort keys: innate colour bit 0..5, open grid cells, case-folded name.
+  int innate_bit = 0;
+  int grid_slots = 0;
+  std::string sort_name;
   // A character mods add in its own body: its name, for its own face (hd/face/<set>/<name>.png); else empty.
   std::string own_face;
 };
@@ -134,9 +142,51 @@ struct PartyScreen::Impl {
   // Party swap's reserve slots (0 = none) and the slots to write back.
   int reserve_size = 0;
   std::vector<int> reserve_out;
+  // Better Tele-Porter sort (X/Item): 0 Default, 1 Color, 2 Strength, 3 Magic, 4 Grid.
+  int tele_sort = 0;
+  bool better = false;
+  bool sort_pad = false;
 
   const game::PartyGrid& grid() const { return kind == Kind::Relief ? static_cast<const game::PartyGrid&>(rel) : ed; }
   bool reserve_shown() const { return kind == Kind::Party && !ed.reserve().empty(); }
+
+  // Default: the party, the reserve, then the rest by id. The other orders sort the whole grid.
+  std::vector<int> sorted_order() const {
+    if (tele_sort != 0) {
+      auto key = [&](int id) -> std::tuple<int, int, std::string, int> {
+        if (id < 0 || static_cast<size_t>(id) >= recs.size()) return {0, 0, {}, id};
+        const Rec& rec = recs[static_cast<size_t>(id)];
+        switch (tele_sort) {
+          case 1: return {rec.innate_bit, -rec.st[0], rec.sort_name, id};
+          case 2: return {0, -rec.st[0], rec.sort_name, id};
+          case 3: return {0, -rec.st[4], rec.sort_name, id};
+          default: return {0, -rec.grid_slots, rec.sort_name, id};
+        }
+      };
+      std::vector<int> all = ed.roster();
+      std::stable_sort(all.begin(), all.end(), [&](int a, int b) { return key(a) < key(b); });
+      return all;
+    }
+    std::vector<int> ordered;
+    auto push_unique = [&](int id) {
+      if (id < 0) return;
+      if (std::find(ordered.begin(), ordered.end(), id) != ordered.end()) return;
+      if (std::find(ed.roster().begin(), ed.roster().end(), id) == ed.roster().end()) return;
+      ordered.push_back(id);
+    };
+    for (int id : ed.slots()) push_unique(id);
+    for (int id : ed.reserve()) push_unique(id);
+    std::vector<int> rest;
+    for (int id : ed.roster())
+      if (std::find(ordered.begin(), ordered.end(), id) == ordered.end()) rest.push_back(id);
+    std::sort(rest.begin(), rest.end());
+    ordered.insert(ordered.end(), rest.begin(), rest.end());
+    return ordered;
+  }
+  void apply_roster_sort() {
+    if (kind != Kind::Party || !better) return;
+    ed.set_roster_order(sorted_order());
+  }
   // " reserve a b c" (-1 = empty) when the screen has a reserve.
   std::string reserve_text() const {
     std::string listed;
@@ -168,6 +218,71 @@ struct PartyScreen::Impl {
     render::DecodedImage img;
     if (auto raw = vfs->read(member); raw && render::decode_image(*raw, img)) return store(key, img.width, img.height, img.rgba.data(), true);
     return store(key, 0, 0, nullptr, true);
+  }
+  // The inked part of one atlas cell, in texels from the cell's corner.
+  struct CellInk {
+    float x0 = 0, y0 = 0, x1 = 0, y1 = 0, cell_w = 0, cell_h = 0;
+    bool ok = false;
+  };
+  std::map<std::string, CellInk> cell_inks;
+  const CellInk& cell_ink(const std::string& member, int columns, int rows, int column, int row) {
+    const std::string key = vfs->cache_key(member) + "#" + std::to_string(column) + "," + std::to_string(row);
+    if (auto it = cell_inks.find(key); it != cell_inks.end()) return it->second;
+    CellInk ink;
+    render::DecodedImage img;
+    if (auto raw = vfs->read(member); raw && render::decode_image(*raw, img) && img.width >= static_cast<u32>(columns) &&
+                                      img.height >= static_cast<u32>(rows)) {
+      ink.cell_w = static_cast<float>(img.width) / static_cast<float>(columns);
+      ink.cell_h = static_cast<float>(img.height) / static_cast<float>(rows);
+      const int left = static_cast<int>(std::lround(ink.cell_w * static_cast<float>(column)));
+      const int top = static_cast<int>(std::lround(ink.cell_h * static_cast<float>(row)));
+      const int w = std::min(static_cast<int>(ink.cell_w), static_cast<int>(img.width) - left);
+      const int h = std::min(static_cast<int>(ink.cell_h), static_cast<int>(img.height) - top);
+      int x0 = w, y0 = h, x1 = -1, y1 = -1;
+      for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+          const size_t at = (static_cast<size_t>(top + y) * img.width + static_cast<size_t>(left + x)) * 4;
+          if (at + 3 >= img.rgba.size() || img.rgba[at + 3] < 32) continue;
+          x0 = std::min(x0, x), y0 = std::min(y0, y), x1 = std::max(x1, x), y1 = std::max(y1, y);
+        }
+      if (x1 >= x0 && y1 >= y0) {
+        ink.x0 = static_cast<float>(x0), ink.y0 = static_cast<float>(y0);
+        ink.x1 = static_cast<float>(x1 + 1), ink.y1 = static_cast<float>(y1 + 1);
+        ink.ok = true;
+      }
+    }
+    return cell_inks[key] = ink;
+  }
+  // Top and bottom of the filled glyphs of `str` in font pixels from the pen line.
+  std::map<std::string, std::pair<float, float>> text_inks;
+  std::pair<float, float> text_ink(int slot, const std::u32string& str) {
+    const std::string member = font::member(slot, fonts.classic());
+    std::string key = member;
+    for (char32_t ch : str) key += static_cast<char>(ch & 0x7F);
+    if (auto it = text_inks.find(key); it != text_inks.end()) return it->second;
+    std::pair<float, float> span{0.0f, 0.0f};
+    if (auto sf = font::load(*vfs, member)) {
+      bool any = false;
+      for (char32_t ch : str) {
+        const import::SfGlyph* g = sf->find(static_cast<u32>(ch));
+        if (!g || g->width() <= 0 || g->height() <= 0) continue;
+        int y0 = -1, y1 = -1;
+        for (int y = 0; y < g->height(); ++y)
+          for (int x = 0; x < g->width(); ++x) {
+            u8 texel[4];
+            if (sf->texel(static_cast<u32>(g->left + x), static_cast<u32>(g->top + y), texel) && texel[0] >= 64) {
+              if (y0 < 0) y0 = y;
+              y1 = y;
+              break;
+            }
+          }
+        if (y0 < 0) continue;
+        const float top = g->y_offset + static_cast<float>(y0), bottom = g->y_offset + static_cast<float>(y1 + 1);
+        span = any ? std::pair{std::min(span.first, top), std::max(span.second, bottom)} : std::pair{top, bottom};
+        any = true;
+      }
+    }
+    return text_inks[key] = span;
   }
   // A PS1 TIM from the disc (never the cdrom2 overrides), nearest sampled.
   Tex* tim(const std::string& member) {
@@ -242,6 +357,8 @@ struct PartyScreen::Impl {
   // One text entry: canvas X = x * 2 + offX * scale, Y = y * 960/216 + offY * scale, scale = slot scale * mul.
   // Normal = c16 (x) colour, outline = colour * kB / 31; H4 (`shadow`) draws the drop shadow in the outline colour, H3 none.
   float zoom = 1, ox = 0, oy = 0;
+  // 4:3 overlay y squash (sy / sx). Widescreen and the disc picture keep 1.
+  float flat = 1;
   // Widescreen: the backdrop and fades cover PS1 x edge_x0 .. edge_x0 + edge_w (the window's widened frame). While `grouped`, everything
   // left of the gap between the windows (status, current party) moves `spread` PS1 px left and the rest (member grid) as far right;
   // [Video] WideHud.
@@ -431,6 +548,8 @@ void PartyScreen::shutdown() {
   Impl& impl = *impl_;
   if (!impl.ctx) return;
   impl.texs.clear();
+  impl.cell_inks.clear();
+  impl.text_inks.clear();
   impl.lowres.shutdown();
   impl.white = {};
   impl.white_tex.destroy();
@@ -465,6 +584,9 @@ void PartyScreen::open(const GameState& gs, std::span<const int> held) {
   for (const int character : sl.character_ids())
     if (sl.char_flag(character, save::kCharLocked) || std::find(held.begin(), held.end(), character) != held.end()) locked.push_back(character);
   impl.kind = Kind::Party;
+  impl.tele_sort = 0;
+  impl.sort_pad = false;
+  impl.ed.set_better(impl.better);
   impl.ed.begin(grid, party, locked, impl.reserve_size > 0 ? gs.reserve(impl.reserve_size) : std::vector<int>{});
   impl.reserve_out = impl.ed.reserve();
   impl.recs.assign(sl.chars.size(), {});
@@ -478,13 +600,28 @@ void PartyScreen::open(const GameState& gs, std::span<const int> held) {
     rec.body = data::character_body(ch.model_id, [&](int var) { return sl.var(var); });
     if (gs.own_body(character))
       rec.own_face = data::table_rows().name_of("char", static_cast<size_t>(character));
+    // Innate colour bit (same scan as status innate dot).
+    size_t bit = 0;
+    for (int bits = rec.innate >> 2; bit < 6 && !(bits & 1); ++bit) bits >>= 1;
+    rec.innate_bit = static_cast<int>(bit);
+    int slots = 0;
+    for (int row = 0; row < GameState::kRows; ++row)
+      for (int col = 0; col < GameState::kCols; ++col)
+        if (gs.cell_available(character, row, col)) ++slots;
+    rec.grid_slots = slots;
+    rec.sort_name = rec.own_face;
+    if (rec.sort_name.empty()) rec.sort_name = data::table_rows().name_of("char", static_cast<size_t>(character));
+    if (rec.sort_name.empty()) rec.sort_name = std::to_string(character);
+    for (char& letter : rec.sort_name)
+      if (letter >= 'A' && letter <= 'Z') letter = static_cast<char>(letter - 'A' + 'a');
   }
+  impl.apply_roster_sort();
   impl.phase = Impl::Phase::Run;
   impl.frame = 0, impl.close_frame = 0, impl.acc = 0;
   impl.finished_flag = false;
   impl.nav = NavPoller{};
   std::string ids;
-  for (int character : grid) ids += std::to_string(character) + " ";
+  for (int character : impl.ed.roster()) ids += std::to_string(character) + " ";
   log::info("party screen: opened, party {} {} {}, grid {}, lock {:08X} {:08X}, excluded {:08X} {:08X}", party[0], party[1], party[2], ids,
             sl.unk_e1b8[0], sl.unk_e1b8[1], sl.unk_e1b8[2], sl.unk_e1b8[3]);
 }
@@ -534,6 +671,22 @@ int PartyScreen::update(const platform::Input& in, float dt) {
     if (nav.down) sfx = press(Key::Down);
     if (nav.confirm) sfx = press(Key::Confirm);
     else if (nav.cancel) sfx = press(Key::Cancel);
+    // Better Tele-Porter: X sorts the Member grid.
+    if (!relief && impl.better) {
+      bool pad = false, key = false;
+      if (in.pad_connected)
+        for (int i = 0; i < platform::Input::kButtons; ++i)
+          if (in.pad_pressed[static_cast<size_t>(i)]) pad = true;
+      for (int i = 0; i < platform::Input::kKeys; ++i)
+        if (in.key_pressed[static_cast<size_t>(i)]) key = true;
+      if (key) impl.sort_pad = false;
+      if (pad) impl.sort_pad = true;
+      if (nav.item) {
+        impl.tele_sort = (impl.tele_sort + 1) % 5;
+        impl.apply_roster_sort();
+        sfx = 1;
+      }
+    }
     if (sfx) log::info("party screen: sfx {:#x}, {}", sfx, describe());
     if (relief ? impl.rel.done() : impl.ed.done()) {
       impl.phase = Impl::Phase::Close;
@@ -572,6 +725,7 @@ int PartyScreen::relief_result() const { return impl_->relief_out; }
 std::vector<int> PartyScreen::reserve_result() const { return impl_->reserve_out; }
 void PartyScreen::set_reserve_size(int size) { impl_->reserve_size = std::clamp(size, 0, 41); }
 void PartyScreen::set_return_to_slot(bool on) { impl_->ed.set_return_to_slot(on); }
+void PartyScreen::set_better(bool on) { impl_->better = on; }
 
 std::string PartyScreen::describe() const {
   const Impl& impl = *impl_;
@@ -585,7 +739,12 @@ std::string PartyScreen::describe() const {
   std::snprintf(buffer, sizeof buffer, "%s slot %d col %d row %d scroll %d party %d %d %d",
                 impl.ed.mode() == game::PartyEditor::Mode::Slots ? "slots" : "grid", impl.ed.slot(), impl.ed.column(), impl.ed.row(), impl.ed.scroll(),
                 party_slots[0], party_slots[1], party_slots[2]);
-  return buffer + impl.reserve_text();
+  std::string text = buffer + impl.reserve_text();
+  if (impl.better) {
+    static constexpr const char* kSortName[5] = {"Default", "Color", "Strength", "Magic", "Grid"};
+    text += std::string(" sort ") + kSortName[std::clamp(impl.tele_sort, 0, 4)];
+  }
+  return text;
 }
 
 // ---------------------------------------------------------------------------------------------------------------- the screen
@@ -598,7 +757,8 @@ void PartyScreen::Impl::draw_screen() {
   const int fade = phase == Phase::Close ? 8 * close_frame : (frame <= 7 ? 0xE0 - 0x20 * std::max(0, frame - 1) : 0);
   auto col = [&](u32 colour) { return c80(sub(colour, fade)); };
   const bool reserve_on = reserve_shown();
-  const Clip grid_clip{0, 26, 640, 26 + 172};
+  // Better Tele-Porter keeps the last Member row above the sort label on the bottom border.
+  const Clip grid_clip{0, 26, 640, (better && !relief) ? 190.0f : 26.0f + 172.0f};
   const int ys = party_grid.yscroll();
   // The party row's y (raised into the shared panel while there is a reserve) and the reserve row's.
   const float party_y = reserve_on ? 0xA5 + kPanelShift : 0xA5;
@@ -661,13 +821,113 @@ void PartyScreen::Impl::draw_screen() {
                   (2 * kPartyGapEnd - label_end) / 640, kPartyTop / 216, col(0x808080));
     }
   }
+  // Better Tele-Porter: an innate mark on a portrait's top-right corner, a circle or, with Color Symbols, that colour's symbol.
+  // group_dx keeps both on the portrait in widescreen.
+  auto innate_pip = [&](int character, float px, float py, const Clip& cl) {
+    if (!better || relief) return;
+    if (character < 0 || static_cast<size_t>(character) >= recs.size()) return;
+    const Rec& r = recs[static_cast<size_t>(character)];
+    const int bit = std::clamp(r.innate_bit, 0, 5);
+    u32 pip = 0x808080;
+    if (layout) {
+      const auto& rgb = layout->element_rgb[static_cast<size_t>(bit)];
+      pip = rgb[0] | (rgb[1] << 8) | (rgb[2] << 16);
+    } else {
+      static constexpr u32 kPip[6] = {0x40C040, 0xC0C0C0, 0x404040, 0xC04040, 0xC0C040, 0x4040C0};
+      pip = kPip[static_cast<size_t>(bit)];
+    }
+    const float cx = px + 56.0f, cy = py + 6.0f, radius = 4.6f;
+    if (element_symbols() && bit < kElementIconCount) {
+      if (prep) return;
+      const float icon = 13.8f;
+      const float half = icon * 0.5f;
+      const float half_y = half * kSx / kSy;
+      // Member grid draws one row past the visible portraits. Crop the symbol to that same clip so a hidden row leaves no mark.
+      const bool clip_on = cl.y1 < 1.0e8f;
+      if (clip_on && (cx + half <= cl.x0 || cx - half >= cl.x1 || cy + half_y <= cl.y0 || cy - half_y >= cl.y1)) return;
+      const float icx = ox + (cx + group_dx(cx)) * kSx * zoom;
+      const float icy = oy + cy * kSy * zoom;
+      const float isize = icon * kSx * zoom;
+      if (!clip_on || (cx - half >= cl.x0 && cx + half <= cl.x1 && cy - half_y >= cl.y0 && cy + half_y <= cl.y1)) {
+        render::draw_element_icon(*sprites, white, bit, icx, icy, isize, isize, std::max(0, 255 - 4 * fade));
+        return;
+      }
+      const float dx = group_dx(cx);
+      const float x0 = ox + (cl.x0 + dx) * kSx * zoom, x1 = ox + (cl.x1 + dx) * kSx * zoom;
+      const float y0 = oy + cl.y0 * kSy * zoom, y1 = oy + cl.y1 * kSy * zoom;
+      std::vector<IconTriangle> triangles;
+      element_icon(bit, icx, icy, isize, isize, triangles, std::max(0, 255 - 4 * fade));
+      static constexpr float kUv[8] = {0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f};
+      auto clip_poly = [&](std::vector<std::pair<float, float>> poly) {
+        auto clip_side = [&](auto inside, auto hit) {
+          std::vector<std::pair<float, float>> out;
+          if (poly.empty()) return out;
+          auto prev = poly.back();
+          bool prev_in = inside(prev);
+          for (const auto& cur : poly) {
+            const bool cur_in = inside(cur);
+            if (cur_in) {
+              if (!prev_in) out.push_back(hit(prev, cur));
+              out.push_back(cur);
+            } else if (prev_in) {
+              out.push_back(hit(prev, cur));
+            }
+            prev = cur;
+            prev_in = cur_in;
+          }
+          return out;
+        };
+        poly = clip_side([&](const std::pair<float, float>& point) { return point.first >= x0; },
+                         [&](const std::pair<float, float>& a, const std::pair<float, float>& b) {
+                           const float along = (x0 - a.first) / (b.first - a.first);
+                           return std::pair<float, float>{x0, a.second + (b.second - a.second) * along};
+                         });
+        poly = clip_side([&](const std::pair<float, float>& point) { return point.first <= x1; },
+                         [&](const std::pair<float, float>& a, const std::pair<float, float>& b) {
+                           const float along = (x1 - a.first) / (b.first - a.first);
+                           return std::pair<float, float>{x1, a.second + (b.second - a.second) * along};
+                         });
+        poly = clip_side([&](const std::pair<float, float>& point) { return point.second >= y0; },
+                         [&](const std::pair<float, float>& a, const std::pair<float, float>& b) {
+                           const float along = (y0 - a.second) / (b.second - a.second);
+                           return std::pair<float, float>{a.first + (b.first - a.first) * along, y0};
+                         });
+        poly = clip_side([&](const std::pair<float, float>& point) { return point.second <= y1; },
+                         [&](const std::pair<float, float>& a, const std::pair<float, float>& b) {
+                           const float along = (y1 - a.second) / (b.second - a.second);
+                           return std::pair<float, float>{a.first + (b.first - a.first) * along, y1};
+                         });
+        return poly;
+      };
+      for (const IconTriangle& tri : triangles) {
+        std::vector<std::pair<float, float>> poly{{tri.xy[0], tri.xy[1]}, {tri.xy[2], tri.xy[3]}, {tri.xy[4], tri.xy[5]}};
+        poly = clip_poly(std::move(poly));
+        for (size_t i = 1; i + 1 < poly.size(); ++i) {
+          const float xy[8] = {poly[0].first, poly[0].second, poly[i].first, poly[i].second, poly[i + 1].first, poly[i + 1].second,
+                               poly[i].first, poly[i].second};
+          sprites->draw_quad(white, xy, kUv, tri.colour);
+        }
+      }
+    } else {
+      const float radius_y = radius * kSx / kSy;
+      const float step = kSx / kSy;
+      for (float dy = -radius_y; dy < radius_y; dy += step) {
+        const float ny = (dy + 0.5f * step) / radius_y;
+        const float half = radius * std::sqrt(std::max(0.0f, 1.0f - ny * ny));
+        draw_quad(white, cx - half, cy + dy, 2.0f * half, step, 0, 0, 1, 1, col(pip), cl);
+      }
+    }
+  };
   const int roster_size = static_cast<int>(party_grid.roster().size());
   for (int i = 0; i < roster_size; ++i) {
     const int grid_row = i >> 2;
     if (grid_row < party_grid.scroll() - 1 || grid_row > party_grid.scroll() + 5) continue;
     const bool cur = grid_mode && i == party_grid.cursor();
-    portrait(party_grid.cell(i), static_cast<float>((i & 3) * 0x44 + 0x14C), static_cast<float>(ys + grid_row * 0x22 + 0x1C),
-             col(cur ? 0x000040 : 0x404040), grid_clip);
+    const int character = party_grid.cell(i);
+    const float px = static_cast<float>((i & 3) * 0x44 + 0x14C);
+    const float py = static_cast<float>(ys + grid_row * 0x22 + 0x1C);
+    portrait(character, px, py, col(cur ? 0x000040 : 0x404040), grid_clip);
+    innate_pip(character, px, py, grid_clip);
   }
   constexpr int kReliefSlot = 2;
   // The reserve slots shown: kReserveShown from the row's scroll, under the party slots' columns.
@@ -692,12 +952,17 @@ void PartyScreen::Impl::draw_screen() {
     for (int member_slot = 0; member_slot < 3; ++member_slot) {
       const int character = ed.slots()[static_cast<size_t>(member_slot)];
       if (character < 0) continue;
-      portrait(character, static_cast<float>(member_slot * 0x44 + 0x40), party_y, col(ed.slot() == member_slot ? 0x000000 : 0x404040));
+      const float px = static_cast<float>(member_slot * 0x44 + 0x40);
+      portrait(character, px, party_y, col(ed.slot() == member_slot ? 0x000000 : 0x404040));
+      innate_pip(character, px, party_y, {});
     }
     if (reserve_on)
       for (int index = reserve_first; index < reserve_last; ++index)
-        if (const int character = ed.reserve()[static_cast<size_t>(index)]; character >= 0)
-          portrait(character, static_cast<float>((index - reserve_first) * 0x44 + 0x40), kReserveY, col(ed.slot() == 3 + index ? 0x000000 : 0x404040));
+        if (const int character = ed.reserve()[static_cast<size_t>(index)]; character >= 0) {
+          const float px = static_cast<float>((index - reserve_first) * 0x44 + 0x40);
+          portrait(character, px, kReserveY, col(ed.slot() == 3 + index ? 0x000000 : 0x404040));
+          innate_pip(character, px, kReserveY, {});
+        }
   }
   // Top layer: lifted grid portrait + grid cursor (grid mode), lifted slot portrait + slot cursor.
   Tex* cur = disc ? nullptr : png("hd/menu/memmenu_cur.png");
@@ -709,8 +974,12 @@ void PartyScreen::Impl::draw_screen() {
     const int i = party_grid.cursor(), character = party_grid.cell(i);
     const bool lift = relief ? character >= 0
                              : character >= 0 && ((!ed.in_party(character) && !ed.in_reserve(character)) || ed.at(ed.slot()) == character);
-    if (lift)
-      portrait(character, static_cast<float>((i & 3) * 0x44 + 0x14A), static_cast<float>(ys + (i >> 2) * 0x22 + 0x1B), col(0x808080), grid_clip);
+    if (lift) {
+      const float lx = static_cast<float>((i & 3) * 0x44 + 0x14A);
+      const float ly = static_cast<float>(ys + (i >> 2) * 0x22 + 0x1B);
+      portrait(character, lx, ly, col(0x808080), grid_clip);
+      innate_pip(character, lx, ly, grid_clip);
+    }
     cursor(static_cast<float>((i & 3) * 0x44 + 0x14C), static_cast<float>(ys + (i >> 2) * 0x22 + 0x1C), grid_clip);
   }
   if (relief) {
@@ -720,7 +989,10 @@ void PartyScreen::Impl::draw_screen() {
     const bool in_reserve = ed.slot() >= 3;
     const float x = static_cast<float>((in_reserve ? ed.slot() - 3 - reserve_first : ed.slot()) * 0x44 + 0x40);
     const float y = in_reserve ? kReserveY : party_y;
-    if (const int character = ed.at(ed.slot()); character >= 0) portrait(character, x - 2, y - 1, col(0x808080));
+    if (const int character = ed.at(ed.slot()); character >= 0) {
+      portrait(character, x - 2, y - 1, col(0x808080));
+      innate_pip(character, x - 2, y - 1, {});
+    }
     cursor(x, y, {});
     // Arrows (the Relief screen's, cell 0; mirrored on the left) when the reserve row scrolls past slots on either side.
     if (Tex* arrow = !reserve_on ? nullptr : disc ? tim("cdrom/map/window/w17.tim") : png("hd/menu/memmenu2_cur.png")) {
@@ -763,6 +1035,81 @@ void PartyScreen::Impl::draw_screen() {
     if (reserve_on) {
       draw_text(reserve_font, 1.0f, static_cast<float>(spr[1].x), static_cast<float>(spr[1].y) + kReserveLabelDrop, reserve_label, sub(0x808080, fade),
                 0x6319, 6, false);
+    }
+    // Sort label on the Member pane's bottom border, same header font. The other pane headers sit in gaps baked into
+    // hd/menu/shapes/memmenu.png; this label's width changes with the method, so the bottom line is cut here at draw time.
+    if (better) {
+      static constexpr const char32_t* kSortName[5] = {U"Default", U"Color", U"Strength", U"Magic", U"Grid"};
+      static constexpr const char* kKeyAtlas[6] = {"e", "f", "i", "g", "s", "j"};
+      const std::u32string label = std::u32string(U" Sort by: ") + kSortName[std::clamp(tele_sort, 0, 4)];
+      const std::string key_atlas = std::string("ui/keyboard_") + kKeyAtlas[std::clamp(lang_index, 0, 5)] + ".png";
+      const int pad_cell = platform::pad_glyph_cell(platform::map_source(platform::active_map(), 2) & 7);
+      const int key_cell = platform::keyboard_cell(platform::action_vk(platform::Action::Item));
+      if (prep) {
+        fonts.prepare(font::kBn, label);
+        png(key_atlas);
+        png("ui/gamepad.png");
+        tim("cdrom/map/etc/bg.tim");
+        cell_ink("ui/gamepad.png", 13, 4, pad_cell % 13, (pad_cell / 13) * 2 + 1);
+        if (key_cell > 0) cell_ink(key_atlas, 16, 7, key_cell & 15, key_cell >> 4);
+        text_ink(font::kBn, label);
+      }
+      // The button's visible ink spans the same height as the label's letters, at the art's own aspect ratio.
+      constexpr float kMemberRight = 600.0f;
+      const float text_y = 197.0f;
+      const float flat_y = flat > 0.0f ? flat : 1.0f;
+      const font::SlotInfo& si = font::slot(font::kBn);
+      const float row_scale = text->row_scale() > 0.0f ? text->row_scale() : 1.0f;
+      const auto [ink_top, ink_bottom] = text_ink(font::kBn, label);
+      const bool measured = ink_bottom > ink_top;
+      const float glyph_h = measured ? (ink_bottom - ink_top) * si.scale * row_scale : 24.0f / flat_y;
+      const float glyph_top = measured ? text_y * kSy + si.off_y * si.scale + ink_top * si.scale : 198.0f * kSy;
+      const std::string atlas = sort_pad ? std::string("ui/gamepad.png") : key_atlas;
+      const int columns = sort_pad ? 13 : 16, rows = sort_pad ? 4 : 7;
+      const int column = sort_pad ? pad_cell % 13 : key_cell & 15, row = sort_pad ? (pad_cell / 13) * 2 + 1 : key_cell >> 4;
+      const bool has_glyph = sort_pad || key_cell > 0;
+      const CellInk ink = has_glyph ? cell_ink(atlas, columns, rows, column, row) : CellInk{};
+      const float aspect = ink.ok ? (ink.x1 - ink.x0) / (ink.y1 - ink.y0) : 1.0f;
+      const float glyph_canvas_w = glyph_h * flat_y * aspect;
+      const float glyph_w = glyph_canvas_w / kSx;
+      const float text_w = fonts.measure(font::kBn, label, si.scale) / kSx;
+      const float glyph_x = kMemberRight - glyph_w - text_w;
+      const float text_x = glyph_x + glyph_w;
+      if (!prep) {
+        const float gap0 = glyph_x - 4.0f, gap1 = kMemberRight + 4.0f;
+        // memmenu.png's interior is transparent, so the cut has to paint the field backdrop the baked header gaps already show.
+        if (Tex* backdrop = tim("cdrom/map/etc/bg.tim")) {
+          const Clip gap{gap0, 200.0f, gap1, 205.0f};
+          const int first = static_cast<int>(std::floor(gap0 / 64.0f)) * 64;
+          for (int y = 192; y < 216; y += 32)
+            for (int x = first; x < static_cast<int>(std::ceil(gap1)); x += 64) {
+              const float h = static_cast<float>(std::min(32, 216 - y));
+              draw_quad(backdrop->set, static_cast<float>(x), static_cast<float>(y), 64, h, 0, 0, 1, h / 32.0f, 0xFFFFFFFFu, gap);
+            }
+          int kp = 0;
+          if (phase == Phase::Close) kp = std::min(255, 8 * ((close_frame + 1) / 2));
+          else if (frame <= 7) kp = 0xE0 - 0x20 * std::max(0, frame - 1);
+          if (kp > 0) {
+            sprites->set_blend(render::BlendMode::Subtract);
+            draw_quad(white, gap0, 200.0f, gap1 - gap0, 5.0f, 0, 0, 1, 1,
+                      render::pack_rgba(static_cast<u8>(kp), static_cast<u8>(kp), static_cast<u8>(kp)));
+            sprites->set_blend(render::BlendMode::Alpha);
+          }
+        }
+        const u32 glyph_col = col(0x808080);
+        const float glyph_dx = group_dx(glyph_x);
+        const float glyph_cx = ox + (glyph_x + glyph_dx) * kSx * zoom;
+        const float glyph_cy = oy + glyph_top * zoom;
+        if (Tex* art = has_glyph ? png(atlas) : nullptr) {
+          const float u0 = ink.ok ? ink.x0 / ink.cell_w : 0.0f, u1 = ink.ok ? ink.x1 / ink.cell_w : 1.0f;
+          const float v0 = ink.ok ? ink.y0 / ink.cell_h : 0.0f, v1 = ink.ok ? ink.y1 / ink.cell_h : 1.0f;
+          const float cw = 1.0f / static_cast<float>(columns), ch = 1.0f / static_cast<float>(rows);
+          const float cu = static_cast<float>(column), cv = static_cast<float>(row);
+          sprites->draw(art->set, glyph_cx, glyph_cy, glyph_canvas_w * zoom, glyph_h * zoom, (cu + u0) * cw, (cv + v0) * ch, (cu + u1) * cw,
+                        (cv + v1) * ch, glyph_col);
+        }
+      }
+      draw_text(font::kBn, 1.0f, text_x, text_y, label, sub(0x808080, fade), 0x6319, 6, false);
     }
   }
   // Label 3: the stat labels, translated through cmnmes; all H3.
@@ -917,6 +1264,7 @@ void PartyScreen::draw_view(const render::Frame& frame, float vw, float vh, bool
     impl.zoom = fit.sx, impl.ox = fit.ox, impl.oy = fit.oy / flat;
     impl.edge_x0 = 0.0f, impl.edge_w = 640.0f;
   }
+  impl.flat = flat;
   impl.spread = 2.0f * impl.layout_cols;
   // Resources and glyphs before begin() (they may upload / wait for the GPU).
   for (int character : impl.grid().roster()) impl.face(character);
