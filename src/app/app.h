@@ -215,6 +215,10 @@ class App {
   // ---- app_sim.cpp ------------------------------------------------------------------------------------------------------------
   static bool confirm_edge(const platform::Input& in);
   void apply_audio_config();
+  // Re-resolve one [Features] feature so a change on its settings tab takes effect at once.
+  void refresh_feature(int id);
+  void set_feature_value(int id, const char* key, int value);
+  void draw_menu_features(features::Menu menu);
   void apply_art_mode();
   void install_mod_rooms_and_text();
   void end_movie();

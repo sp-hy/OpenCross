@@ -1601,6 +1601,34 @@ void BattleView::auto_chain() {
   chain_pick(hit_level);
 }
 
+// HIT% box rows: three strengths and Element, plus Defend with the Expanded HIT% menu and Swap while Party Swap is on as well.
+int BattleView::chain_rows() const {
+  if (!hit_extras_ || versus_ || auto_) return 4;
+  return battle_ && battle_->swap_enabled() ? 6 : 5;
+}
+
+// The PC is home and its top menu is open: run the Defend / Swap picked in the HIT% box for it.
+void BattleView::run_pending_hit_extra() {
+  const int what = hit_extra_pending_, pc = hit_extra_pc_;
+  hit_extra_pending_ = hit_extra_pc_ = -1;
+  if (ui_ != Ui::Top || active_pc_ != pc || !can_act(pc)) return;
+  battle_->open_menu(pc);
+  pending_cmd_ = {};
+  pending_cmd_.actor = pc;
+  if (what == 0) {
+    if (const std::vector<int> enemies = target_candidates(); !enemies.empty()) {
+      vis_[static_cast<size_t>(pc)].turn.on = false;
+      face_toward(pc, enemies[static_cast<size_t>(target_start(enemies))]);
+    }
+    top_command_camera();
+    pending_cmd_.kind = battle::Command::Kind::Defend;
+    execute(pending_cmd_);
+  } else if (!battle_->swap_candidates(pc).empty()) {
+    audio_.play_menu(8);
+    open_swap();
+  }
+}
+
 // The HIT% box: 1 / 2 / 3 hit (percentages) + Element, from the target confirm on. Up / Down move the cursor at any time. While the PC runs
 // up to the target a strength pick or the Element row is dropped, and the leave keys work: Cross keeps the menu on this PC with its window
 // still open (no new entry), Right / R1 and Left / L1 pass it to the next / previous PC that can act once the PC is home. While a hit runs
@@ -1610,13 +1638,28 @@ void BattleView::hit_box_input(bool ok, bool cancel, int vdir, int hit_pass) {
   const battle::Unit& unit = bunit(active_pc_);
   const bool run_up = ui_ == Ui::Wait && engage_arrive_;
   const bool hit_running = (ui_ == Ui::Wait && !run_up) || !hit_queue_.empty();
-  chain_cursor_ = ((chain_cursor_ + vdir) % 4 + 4) % 4;
+  const int rows = chain_rows();
+  chain_cursor_ = ((chain_cursor_ + vdir) % rows + rows) % rows;
   if (vdir != 0) audio_.play_menu(1);
   if (cancel || hit_pass != 0) {
     if (!hit_running) leave_hit_menu(cancel ? 0 : hit_pass);
     return;
   }
   if (!ok || run_up) return;
+  if (chain_cursor_ >= 4) {
+    // Defend / Swap rows (HitMenuDefendSwap): dropped while a hit runs, like the leave keys; else the PC goes home and runs the command.
+    if (hit_running) return;
+    const bool defend = chain_cursor_ == 4;
+    if (!defend && battle_->swap_candidates(active_pc_).empty()) {
+      audio_.play_menu(0x18);
+      return;
+    }
+    audio_.play_menu(8);
+    hit_extra_pending_ = defend ? 0 : 1;
+    hit_extra_pc_ = active_pc_;
+    leave_hit_menu(0);
+    return;
+  }
   if (chain_cursor_ == 3) {
     if (hit_running) {
       if (unit.gauge < 0 || unit.stamina <= 0 || elem_open_level(unit, tables_->elements.size()) < 0) audio_.play_menu(0x18);
@@ -2307,7 +2350,9 @@ void BattleView::build_command_ui() {
     //  stamina 0 / no usable cell.
     constexpr u32 kDim = 0x404040, kYellowWord = 0x008080, kWhiteWord = 0x808080;
     // Party swap, or a versus battle's End Turn, adds a fifth top row: the box grows upward by one row pitch.
-    const int rows = ui_ == Ui::Top && (battle_state.swap_enabled() || versus_) ? 5 : 4;
+    // The HIT% box with HitMenuDefendSwap grows the same way: Defend and (party swap) Swap rows after Element.
+    const bool top_ui = ui_ == Ui::Top;
+    const int rows = top_ui ? ((battle_state.swap_enabled() || versus_) ? 5 : 4) : chain_rows();
     const float lift = 10.0f * static_cast<float>(rows - 4);
     const float bx = 28 * kPs1Px, by = (160 - lift) * kRowScale, bw = 68 * kPs1Px;
     // The PS1's box at (28, 160), 52 rows tall, growing up by the 10-row pitch.
@@ -2323,7 +2368,7 @@ void BattleView::build_command_ui() {
       const bool sel = k == cur;
       u32 row_colour = kWhiteWord;
       std::u32string label;
-      const int command = top_row_command(k, rows == 5, versus_);
+      const int command = top_row_command(k, top_ui && rows == 5, versus_);
       if (ui_ == Ui::Top && command == kEndTurnCommand) {
         label = kEndTurnLabel[li];
       } else if (ui_ == Ui::Top && command == kSwapCommand) {
@@ -2345,6 +2390,11 @@ void BattleView::build_command_ui() {
           const int pts = std::clamp(unit.stamina / 10, 0, 7), cost = k + 1;
           row_colour = cost > pts ? kDim : cost == pts ? kYellowWord : kWhiteWord;
         }
+      } else if (k == 4) {
+        label = kCommand[li][2];
+      } else if (k >= 4) {
+        label = kSwapLabel[li];
+        if (battle_state.swap_candidates(active_pc_).empty()) row_colour = kDim;
       } else {
         label = kCommand[li][1];
         if (!any_element || unit.gauge < 0 || unit.stamina == 0) row_colour = kDim;
@@ -2352,7 +2402,7 @@ void BattleView::build_command_ui() {
       const u32 mask = ui_ != Ui::Top && k < 3 ? hit_row_mask : 0xFFFFFFu;
       // Disc mode: the row is a battle-font frame (top menu 1..4; HIT% rows 7..9 "N-(  %)" with the percentage's digits at x 63 / 70,
       // Element 2) at PS1 (44, 166 + 10 row), in the row's colour word; the cursor's top-left at (34, the row's y).
-      const int row_frame = ui_ == Ui::Top ? (command <= 3 ? command + 1 : 0) : k < 3 ? k + 7 : 2;
+      const int row_frame = ui_ == Ui::Top ? (command <= 3 ? command + 1 : 0) : k < 3 ? k + 7 : k >= 4 ? (k == 4 ? 3 : 0) : 2;
       const float row_y = 166.0f + 10.0f * static_cast<float>(k) - lift;
       if (sel && ps1_hud_) add_menu_cursor(34 * kPs1Px, row_y * kRowScale);
       else if (sel) add_menu_cursor(32.5f * kPs1Px, (yl + 0.58f) * kRowScale);
@@ -2394,12 +2444,12 @@ void BattleView::build_command_ui() {
       btext(cmd_flags, label, 44, ps1_hud_ ? row_y - (jp ? 0.0f : 1.0f) : yl, remap_text_colour(row_colour) & mask);
     }
     if (hit_box_shown() && ps1_hud_) {
-      add_sheet(0x04, 10, 84, 166);
+      add_sheet(0x04, 10, 84, 166 - lift);
     } else if (hit_box_shown()) {
       // "HIT%" caption: battle-osak-010 (50 x 9 PS1 px leader line, drawn at (x, y - 8)) with the caption
       // (命中率 / "HIT%" per language, flags 0x10002, colour 0x757575) above it; the JP glyphs stand 4 lines higher, clear of the line.
-      add_img(hud_[kHOsak], 82 * kPs1Px, 153.6f * kRowScale, 62 * kPs1Px, 10 * kRowScale);
-      btext(cmd_flags, kHitCaption[li], 93, 149 - (jp ? 3.7f : 0.0f), 0x757575);
+      add_img(hud_[kHOsak], 82 * kPs1Px, (153.6f - lift) * kRowScale, 62 * kPs1Px, 10 * kRowScale);
+      btext(cmd_flags, kHitCaption[li], 93, 149 - lift - (jp ? 3.7f : 0.0f), 0x757575);
     }
   }
   // WideHudEdges: the command box (PS1 x 28, HIT% caption to 144) moves 21 px further out so its left margin equals the field-effect ring's (7 PS1 px).

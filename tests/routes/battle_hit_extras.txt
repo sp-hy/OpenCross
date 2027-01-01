@@ -1,0 +1,18 @@
+# Expanded HIT% menu: a fifth row, Defend, leaves the box and defends once the PC is home.
+0 wait 30
+- tap confirm                         # skip the intro shots
+- wait 74
+- assert battle menu 0 000
+- tap confirm                         # Serge: Attack
+- wait 20
+- tap confirm                         # target -> Serge runs up
+- wait 150
+- tap down
+- tap down
+- tap down
+- tap down
+- assert battle hitbox 1 4 0 70
+- tap confirm                         # Defend
+- wait 150
+- assert battle menu 1 100            # Kid's menu; Serge holds the guard
+- quit
