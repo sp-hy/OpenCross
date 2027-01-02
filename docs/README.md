@@ -33,6 +33,7 @@ This folder documents the engine, the file formats it reads, and how its behavio
 
 - `platform` window, input, key maps, `opencross.ini`, paths, rumble, updater, Steam.
 - `net` multiplayer presence, chat and the versus battle link: the protocol client, its JSON, the WebSocket transport (WinHTTP).
+- `crosswalk` the CrossWalk companion host: the snapshot, its JSON and the loopback HTTP server.
 - `vfs` RDE ZIP archives (AES), cdrom2 / HD override layering, mods overlay.
 - `import` PS1 / RDE decoders: containers, LZSS, TIM, chip2, rooms, models, battle stages, room effects, text, sprite fonts.
 - `assets` engine-side asset types the importers produce.
@@ -102,6 +103,7 @@ Formats (`docs/formats/`):
 - `battle_stage.md` battlefield (stage) mesh and texture format.
 - `battlescript.md` the `.pac` battle-script VM: opcodes, scheduler, variables.
 - `config.md` `opencross.ini`: every section and key, defaults, clamps, legacy keys, live versus restart.
+- `crosswalk.md` the CrossWalk dual-screen companion protocol: endpoints, snapshot, commands and assets.
 - `multiplayer.md` the multiplayer presence, chat and versus battle protocol, the server, and what the client does.
 - `fieldscript.md` room event bytecode: opcodes and semantics.
 - `launcher.md` RDE's launcher (`ui.csv`, its art) and the proxy DLL that adds the OpenCross button.

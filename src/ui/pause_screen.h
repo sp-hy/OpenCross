@@ -44,6 +44,8 @@ class PauseScreen {
   // The filter colour of this frame: a counter 0..479 advances once per frame (60 per second here, kept across openings as RDE's
   // global counter is), ramp = counter < 240 ? counter : 480 - counter, t = ramp / 240 * 0.53, colour = (1 - t, 0.47, 0.47 + t).
   void tint(float (&rgb)[3]);
+  // Current pause tint (same formula as tint()) without advancing the counter — for companion mono match.
+  void tint_sample(float (&rgb)[3]) const;
 
   // One frame of input (edges): dx or `toggle` flips Vibration, dy flips World Names (when its row is shown), `close` leaves.
   // Returns the menu sound effect id to play (0 none, 1 cursor / toggle, 6 cancel).

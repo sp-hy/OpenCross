@@ -122,6 +122,7 @@ void App::run() {
     log::info("final state: room {} player {:.0f},{:.0f} field ticks {} BATTLE_RESULT {} scenario {}", world.room_name(), fx, fz, world.tick_count(),
               world.battle_result(), world.vm().var(0));
   }
+  shutdown_crosswalk();
   guide.shutdown();
   if (movie_open) movie_player.close();
   mixer.close_device();
@@ -365,6 +366,7 @@ void App::frame_settings() {
 bool App::simulate() {
   // The guide overlay holds the game as the pause screen does (draw_frame stops the battle view, the movie and the sound).
   if (guide.open()) {
+    if (astral_session_on()) update_crosswalk(0);
     step.alpha = 1.0f;
     loop_speed.field = {0, 1.0f};
     return true;

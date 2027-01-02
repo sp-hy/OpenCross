@@ -292,6 +292,16 @@ class BattleView {
   const std::string& camera_shot() const { return camera_.shot_name(); }
   // The camera's pose at the end of the last tick (stage world, y up): a tool comparing it with a recording of the game.
   CamPose camera_pose() const { return camera_.pose(1.0f); }
+  // Wide command / overview shot (`zen0`) for companion empty-arena capture. False when the stage has no zen0.
+  bool companion_zen0_pose(CamPose& out) const { return camera_.key_pose("zen0", out); }
+  // Ring home X (stage space) for unit `i` — companion sorts foe cards left→right.
+  // The value is the unit's home place in the menu camera's view space (larger = further right on screen, the order the target ring walks), kept
+  // from the last tick a command menu was up so a moving battle camera never reshuffles the cards; the stage X until a menu has been up.
+  float companion_unit_home_x(int i) const;
+  // True when the unit is script-/FX-hidden or not yet placed (companion should omit enemy cards until summoned).
+  bool companion_unit_hidden(int i) const;
+  // True while a top-screen HP damage/heal number (CallDamage pop) is flying for `unit`.
+  bool companion_hp_float_visible(int unit) const;
   // A unit's place on the floor (x, z; false: no such unit shown), for the same comparisons.
   bool unit_place(int unit, float& x, float& z) const {
     if (!battle_ || unit < 0 || unit >= battle::kUnits || static_cast<size_t>(unit) >= vis_.size() || !bunit(unit).present) return false;
@@ -314,6 +324,13 @@ class BattleView {
   void set_autohide_cast(bool on) { autohide_cast_ = on; }
   // [Game] PartyHpBars: an HP bar on each party panel; [Game] BarChangeFlash: the HP and stamina bars show each change in red / green first.
   void set_bar_options(bool party_hp_bars, bool change_flash) { party_hp_bars_ = party_hp_bars, bar_flash_ = change_flash; }
+  // CrossWalk Battle UI Bottom Screen Only: hide the top battle HUD except cast plates, floaters and camera tips.
+  void set_hide_battle_ui(bool on) { hide_battle_ui_ = on; }
+  // CrossWalk: a companion is connected with the feature on. Off, the battle runs as stock and drops any queued companion input.
+  void set_companion_active(bool on) {
+    companion_active_ = on;
+    if (!on) companion_row_ = companion_retarget_ = -1, companion_ok_ = false;
+  }
   // The [Cheats] EnemyHpBars and EnemyColours "defeated" modes: whether the enemy kind with this monster.bin record has been defeated before
   // (the collection); the default answers no, so those modes show nothing until the host sets one.
   void set_enemy_defeated_query(std::function<bool(int monster_id)> query) { enemy_defeated_ = std::move(query); }
@@ -330,6 +347,10 @@ class BattleView {
     hide_units_ = pose && hide_units;
   }
   bool control_camera() const { return control_pose_.has_value(); }
+  // Companion background: the wide stage view with every character and shadow, without the HUD or the entry transition.
+  // The caller draws the normal scene afterwards, which restores the battle's own camera.
+  void draw_companion_snapshot(const render::Frame& frame);
+  bool companion_snapshot_ready() const;
   // Control `xform` in a battle: the stage's named emitters drawn moved (StageScene::set_draw_xform).
   void set_stage_xform(std::optional<effects::DrawXform> xform) { stage_scene_.set_draw_xform(std::move(xform)); }
   // Control `grid` in a battle: the floor grid drawn with the stage's effects (StageScene::set_debug_grid).
@@ -412,6 +433,74 @@ class BattleView {
   const battle::Battle* battle() const { return battle_.get(); }
   // Dev tools (ocbattleview --enemyhp).
   battle::Battle* battle_mut() { return battle_.get(); }
+  // CrossWalk companion: apply a player command through the same path as a confirmed battle-menu pick
+  // (rules + ActionEvent collection). All-target elements open the target ring (arrows on every
+  // candidate) instead of auto-executing; companion_set_target confirms. False when no battle.
+  bool companion_command(const battle::Command& cmd);
+  // CrossWalk: switch the acting PC to party slot 0..2 (same path as L1/R1). False when the menu cannot switch.
+  bool companion_select_pc(int slot);
+  // CrossWalk: a tap on a command-menu row (top menu or the HIT% box): the cursor jumps to it and the next input step confirms it, as the OK key would.
+  bool companion_press_row(int row);
+  // CrossWalk: a tap on a unit card. In the target ring: the unit is chosen and confirmed (a side-wide ring confirms on any of its cards); False
+  // for a unit that is not a valid target. In the HIT% menu (the PC engaged with an enemy): re-aims at another enemy by backing out and picking it,
+  // the way the keys would - the PC hops home, the target is chosen again and it runs up to the new one. False while a hit runs or the unit is not a
+  // standing enemy.
+  bool companion_set_target(int unit);
+  int companion_active_pc() const { return active_pc_; }
+  // CrossWalk companion: one entry of the party swap list.
+  struct CompanionSwapEntry {
+    int char_id = 0;
+    std::string name;
+    int hp = 0, max_hp = 0;
+    int colour_index = -1;
+  };
+  // CrossWalk companion: what the in-game command menu shows right now (state "none" = no menu is up for the player).
+  struct CompanionMenu {
+    // none | top | target | hit | element | swap
+    std::string state = "none";
+    int pc = -1;
+    int cursor = 0;
+    // top rows: attack element defend swap run end_turn
+    std::vector<std::string> rows;
+    std::vector<int> row_dim;
+    // enemy | enemy_all | ally | ally_all | self | both_all
+    std::string target_mode;
+    int target = -1;
+    std::vector<int> targets;
+    // attack | element (the command the target ring belongs to)
+    std::string pending;
+    int pending_cell = -1;
+    int hit_pct[3] = {0, 0, 0};
+    int hit_dim[3] = {0, 0, 0};
+    // the game's yellow row: this hit spends the last of the stamina (cost == whole points; fatigued: within +1.2 of the need)
+    int hit_yellow[3] = {0, 0, 0};
+    int hit_rows = 4;
+    bool hit_element_dim = false, hit_swap_dim = false;
+    // HIT% pick meter: strengths 0..2 queued this visit; done = ended hits (grey).
+    std::vector<int> hit_meter_picks;
+    int hit_meter_done = 0;
+    // per grid cell (element state): the target mode of its element ("" = empty)
+    std::vector<std::string> cell_modes;
+    std::vector<CompanionSwapEntry> swap;
+    int swap_cursor = 0;
+  };
+  CompanionMenu companion_menu() const;
+  // CrossWalk: element / tech cast takeover while Cast or Release is running (same window as the in-game top-left cast plate).
+  // Empty when not casting or the cast is a plain weapon hit.
+  struct CompanionCast {
+    bool active = false;
+    std::string name;
+    // fire | ice | electricity | water | lava | green-wind | white-light | gravity | generic
+    std::string fx;
+    // 0..5 (green..blue); -1 unknown
+    int colour_index = -1;
+    int element_id = -1;
+    bool enemy = false;
+  };
+  CompanionCast companion_cast() const;
+  // Leave the open battle menu the way the cancel / B key would (element, swap, dopple, target ring, HIT%).
+  // False when nothing is open or a hit is mid-play. The companion follows the resulting game state.
+  bool companion_back();
 
  private:
   // ---- camera ------------------------------------------------------------------------------------------------------
@@ -1486,9 +1575,17 @@ class BattleView {
   // ui
   Ui ui_ = Ui::Intro;
   int active_pc_ = -1;
+  // With a companion, the hit stack belongs to one PC and switching characters clears it.
+  void assign_active_pc(int pc);
   // SFX 0x16 owed when the command menu opens again after nobody could act.
   bool menu_chime_ = true;
   int top_cursor_ = 0, chain_cursor_ = 0, cell_ = 0, target_cursor_ = 0;
+  int companion_row_ = -1;
+  int companion_retarget_ = -1;
+  mutable std::array<float, battle::kUnits> companion_sx_{};
+  mutable std::array<bool, battle::kUnits> companion_sx_ok_{};
+  bool companion_ok_ = false;
+  bool companion_active_ = false;
   // The HIT% visit's stamina budget (Battle::hit_budget), taken while the top menu runs; each accepted strength pick takes its cost.
   int hit_budget_ = 0;
   // The HIT% box stays up from the target confirm through the run-up and every hit it starts, while the menu waits (Ui::Wait): it is drawn
@@ -1556,6 +1653,9 @@ class BattleView {
   // Actor and kind of the last command the player confirmed (which PC the menu reopens on).
   int last_actor_ = -1;
   battle::Command::Kind last_kind_ = battle::Command::Kind::Attack;
+  // Last Element grid cell / resolved element id (companion cast plate); -1 when the last command was not an Element.
+  int last_cell_ = -1;
+  int last_element_id_ = -1;
   // sysmes.txt (element descriptions), bound to the vfs in init().
   import::LangTables lang_tables_;
   DiscIndex discs_;
@@ -2062,6 +2162,7 @@ class BattleView {
   // [Game] BarChangeFlash: the change flash of each unit's HP bars (on the shown HP) and of each party panel's stamina bar (on its fill).
   std::array<bhud::BarFlash, battle::kUnits> hp_flash_{};
   std::array<bhud::BarFlash, battle::kPcSlots> stamina_flash_{};
+  bool hide_battle_ui_ = false;
   std::function<bool(int)> enemy_defeated_ = [](int) { return false; };
   // The event window's message for the dialogue log, sent when the window has closed (set_story_log).
   std::function<void(save::DialogueEntry)> story_log_;

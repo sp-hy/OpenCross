@@ -331,6 +331,10 @@ bool Config::load(const std::filesystem::path& file) {
   music_resume = parse_bool(ini.get("Audio", "MusicResume"), music_resume);
   guide_enabled = parse_bool(ini.get("Guide", "Enabled"), guide_enabled);
   guide_url = ini.get("Guide", "Url", guide_url);
+  crosswalk_enabled = parse_bool(ini.get("CrossWalk", "Enabled"), crosswalk_enabled);
+  crosswalk_port = std::clamp(parse_int(ini.get("CrossWalk", "Port"), crosswalk_port), 1, 65535);
+  crosswalk_interval_ms = std::clamp(parse_int(ini.get("CrossWalk", "IntervalMs"), crosswalk_interval_ms), 50, 10000);
+  dual_screen_handshake = parse_bool(ini.get("CrossWalk", "DualScreenHandshake"), dual_screen_handshake);
   {
     MultiplayerSettings& mp = multiplayer;
     mp.enabled = parse_bool(ini.get("Multiplayer", "Enabled"), mp.enabled);
@@ -556,6 +560,10 @@ Ini Config::to_ini() const {
   ini.set("Audio", "MusicResume", on_off(music_resume));
   ini.set("Guide", "Enabled", on_off(guide_enabled));
   ini.set("Guide", "Url", guide_url);
+  ini.set("CrossWalk", "Enabled", on_off(crosswalk_enabled));
+  ini.set("CrossWalk", "Port", std::to_string(crosswalk_port));
+  ini.set("CrossWalk", "IntervalMs", std::to_string(crosswalk_interval_ms));
+  ini.set("CrossWalk", "DualScreenHandshake", on_off(dual_screen_handshake));
   {
     const MultiplayerSettings& mp = multiplayer;
     ini.set("Multiplayer", "Enabled", on_off(mp.enabled));

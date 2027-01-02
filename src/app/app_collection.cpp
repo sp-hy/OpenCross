@@ -31,10 +31,16 @@ void App::record_battle_start() {
   if (versus_running || !fight) return;
   std::string met;
   bool changed = false;
+  std::string place;
+  if (last_field_location_ok_ && dual_screen_feature_on()) {
+    place = last_field_location_.map_name;
+    if (place.empty()) place = last_field_location_.location_name;
+  }
   for (int i = battle::kPcSlots; i < battle::kUnits; ++i) {
     const battle::Unit& unit = fight->unit(i);
     if (!unit.present || unit.pc) continue;
     changed = collection.mark_enemy(unit.src_id, save::Collection::kEnemyMet) || changed;
+    if (!place.empty()) changed = collection.mark_enemy_place(unit.src_id, place) || changed;
     met += " " + std::to_string(unit.src_id);
   }
   log::info("records: scene {} met{}", battle_scene, met);

@@ -441,10 +441,12 @@ void store_setting(platform::Config& cfg, const std::string& key, int value, int
 
 // A setting's control: a checkbox for 0 / 1, an icon toggle per bit for a set of switches (switch_toggle), else a number box as wide as
 // its widest value (three digits at least).
-bool is_flag(const features::Setting& setting) { return setting.min == 0 && setting.max == 1; }
+bool is_flag(const features::Setting& setting) { return setting.min == 0 && setting.max == 1 && setting.choices.empty(); }
 bool is_switches(const features::Setting& setting) { return !setting.bits.empty(); }
+bool is_choice(const features::Setting& setting) { return !setting.choices.empty(); }
 float control_width(const features::Setting& setting) {
   if (is_flag(setting) || setting.colour) return ImGui::GetFrameHeight();
+  if (is_choice(setting)) return pick_width(setting.choices);
   if (is_switches(setting)) {
     const float count = static_cast<float>(setting.bits.size());
     return count * ImGui::GetFrameHeight() + (count - 1.0f) * ImGui::GetStyle().ItemInnerSpacing.x;
@@ -476,6 +478,9 @@ bool setting_row(platform::Config& cfg, const vfs::ModManager& mods, const featu
     bool on = value != 0;
     edited = ImGui::Checkbox("##value", &on);
     value = on ? 1 : 0;
+  } else if (is_choice(setting)) {
+    value = std::clamp(value, setting.min, setting.max);
+    edited = pick("##value", value, setting.choices, setting.label);
   } else if (is_switches(setting)) {
     for (size_t bit = 0; bit < setting.bits.size(); ++bit) {
       if (bit > 0) ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);

@@ -143,6 +143,8 @@ class GpuContext {
   // Hands the next finished frame to `callback` as tightly packed RGBA8 (w*h*4, alpha 255): used to freeze the last field frame
   // for the battle transition (blocks for that frame).
   void request_capture(std::function<void(std::vector<u8>&&, u32, u32)> callback) { capture_cb_ = std::move(callback); }
+  // True while a request_capture callback is queued for this frame (CrossWalk still bake skips when set).
+  bool has_capture_request() const { return static_cast<bool>(capture_cb_); }
   // A controlled run's depth readback: frame images made with a samplable depth image (single-sampled frames only). Call before the
   // first frame; false when the device cannot sample the depth format.
   bool enable_depth_readback();
@@ -153,6 +155,9 @@ class GpuContext {
   // This frame's captures (request_capture / request_depth_capture) read `target` instead of the frame: a single-sampled target made with
   // a samplable depth (RenderTarget::create), its depth kept (keep_depth) while it was drawn. Cleared by end_frame.
   void set_capture_source(const RenderTarget* target) { capture_target_ = target; }
+  // Reads a single-sampled target back without waiting for the GPU. The callback runs on a later end_frame(), on the main thread;
+  // it receives an empty image if the readback failed. Independent of request_capture().
+  void request_async_capture(const RenderTarget& target, std::function<void(std::vector<u8>&&, u32, u32)> callback);
   // The depth image `depth` is stored when its passes end (not discarded): a target whose depth is read after the frame. nullptr = none.
   void keep_depth(SDL_GPUTexture* depth) { kept_depth_ = depth; }
 
@@ -277,6 +282,19 @@ class GpuContext {
   // Draws the packed depth of `depth` into depth_pack_ (created on first use); false when it cannot.
   bool pack_depth(SDL_GPUTexture* depth, Extent extent);
   const RenderTarget* capture_target_ = nullptr;
+  struct AsyncCapture {
+    SDL_GPUTexture* texture = nullptr;
+    SDL_GPUTransferBuffer* buffer = nullptr;
+    Extent extent{};
+    std::function<void(std::vector<u8>&&, u32, u32)> callback;
+  };
+  struct AsyncCaptureBatch {
+    SDL_GPUFence* fence = nullptr;
+    std::vector<AsyncCapture> captures;
+  };
+  std::vector<AsyncCapture> async_capture_requests_;
+  std::vector<AsyncCaptureBatch> async_capture_batches_;
+  void poll_async_captures();
   SDL_GPUTexture* kept_depth_ = nullptr;
   Extent depth_pack_extent_{};
   SDL_GPUSampleCount frame_samples_ = SDL_GPU_SAMPLECOUNT_1;

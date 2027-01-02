@@ -161,6 +161,21 @@ static void test_file() {
 
 // A slot's recruited characters, the elements in its stock and in the recruited characters' grids, and its key items are marked; an
 // unrecruited character's grid, techs and empty stacks are not. Marking again changes nothing, and the chunks survive a round trip.
+static void test_places() {
+  Collection collection;
+  CHECK(collection.enemy_places(5).empty());
+  CHECK(collection.mark_enemy_place(5, "Lizard Rock"));
+  CHECK(!collection.mark_enemy_place(5, "Lizard Rock"));
+  CHECK(collection.mark_enemy_place(5, "Cape Howl"));
+  CHECK(!collection.mark_enemy_place(-1, "Lizard Rock") && !collection.mark_enemy_place(5, ""));
+  const auto places = collection.enemy_places(5);
+  CHECK(places.size() == 2 && places[0] == "Lizard Rock" && places[1] == "Cape Howl");
+  CHECK(collection.enemy_places(4).empty());
+  const Collection back = Collection::parse(collection.serialize());
+  const auto again = back.enemy_places(5);
+  CHECK(again.size() == 2 && again[1] == "Cape Howl");
+}
+
 static void test_had() {
   save::SaveSlot slot;
   slot.set_recruited(0, true);
@@ -190,6 +205,7 @@ static void test_had() {
 
 int main() {
   test_flags();
+  test_places();
   test_had();
   test_layout();
   test_grid_presets();

@@ -590,6 +590,39 @@ bool GpuContext::pack_depth(SDL_GPUTexture* depth, Extent extent) {
   return true;
 }
 
+void GpuContext::request_async_capture(const RenderTarget& target, std::function<void(std::vector<u8>&&, u32, u32)> callback) {
+  AsyncCapture request;
+  request.texture = target.color();
+  request.extent = {target.width(), target.height()};
+  request.callback = std::move(callback);
+  async_capture_requests_.push_back(std::move(request));
+}
+
+void GpuContext::poll_async_captures() {
+  for (size_t i = 0; i < async_capture_batches_.size();) {
+    AsyncCaptureBatch& batch = async_capture_batches_[i];
+    if (batch.fence && !SDL_QueryGPUFence(device_, batch.fence)) {
+      ++i;
+      continue;
+    }
+    AsyncCaptureBatch done = std::move(batch);
+    async_capture_batches_.erase(async_capture_batches_.begin() + static_cast<std::ptrdiff_t>(i));
+    for (AsyncCapture& item : done.captures) {
+      std::vector<u8> px;
+      if (done.fence && item.buffer) {
+        if (void* mapped = SDL_MapGPUTransferBuffer(device_, item.buffer, false)) {
+          px.resize(static_cast<size_t>(item.extent.width) * item.extent.height * 4);
+          std::memcpy(px.data(), mapped, px.size());
+          SDL_UnmapGPUTransferBuffer(device_, item.buffer);
+        }
+      }
+      if (item.buffer) SDL_ReleaseGPUTransferBuffer(device_, item.buffer);
+      if (item.callback) item.callback(std::move(px), item.extent.width, item.extent.height);
+    }
+    if (done.fence) SDL_ReleaseGPUFence(device_, done.fence);
+  }
+}
+
 // A requested screenshot / capture reads the frame's colour image back once the frame's fence signals.
 void GpuContext::end_frame() {
   if (!in_frame_) return;
@@ -637,6 +670,23 @@ void GpuContext::end_frame() {
     }
   }
 
+  std::vector<AsyncCapture> async_captures = std::move(async_capture_requests_);
+  async_capture_requests_.clear();
+  for (AsyncCapture& item : async_captures) {
+    if (!item.texture || item.extent.width == 0 || item.extent.height == 0) continue;
+    const SDL_GPUTransferBufferCreateInfo info{SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, item.extent.width * item.extent.height * 4, 0};
+    item.buffer = SDL_CreateGPUTransferBuffer(device_, &info);
+    if (!item.buffer) {
+      log::warn("async capture: buffer allocation failed: {}", SDL_GetError());
+      continue;
+    }
+    SDL_GPUCopyPass* pass = SDL_BeginGPUCopyPass(cmd_);
+    const SDL_GPUTextureRegion region{item.texture, 0, 0, 0, 0, 0, item.extent.width, item.extent.height, 1};
+    const SDL_GPUTextureTransferInfo destination{item.buffer, 0, item.extent.width, item.extent.height};
+    SDL_DownloadFromGPUTexture(pass, &region, &destination);
+    SDL_EndGPUCopyPass(pass);
+  }
+
   SDL_GPUBlitInfo blit{};
   blit.source = {frame_color_, 0, 0, 0, 0, extent_.width, extent_.height};
   blit.destination = {swapchain_image_, 0, 0, 0, 0, extent_.width, extent_.height};
@@ -654,8 +704,9 @@ void GpuContext::end_frame() {
     SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd_);
     if (fence) {
       SDL_WaitForGPUFences(device_, true, &fence, 1);
-      SDL_ReleaseGPUFence(device_, fence);
+      if (async_captures.empty()) SDL_ReleaseGPUFence(device_, fence);
     }
+    if (!async_captures.empty()) async_capture_batches_.push_back({fence, std::move(async_captures)});
     const std::filesystem::path shot_path = screenshot_path_;
     auto callback = std::move(capture_cb_);
     screenshot_path_.clear();
@@ -693,8 +744,14 @@ void GpuContext::end_frame() {
       screenshot_path_.clear();
       capture_cb_ = nullptr;
     }
-    SDL_SubmitGPUCommandBuffer(cmd_);
+    if (!async_captures.empty()) {
+      SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd_);
+      async_capture_batches_.push_back({fence, std::move(async_captures)});
+    } else {
+      SDL_SubmitGPUCommandBuffer(cmd_);
+    }
   }
+  if (!async_capture_batches_.empty()) poll_async_captures();
   cmd_ = nullptr;
   swapchain_image_ = nullptr;
   frame_index_ = (frame_index_ + 1) % kFramesInFlight;
@@ -704,6 +761,13 @@ void GpuContext::end_frame() {
 void GpuContext::shutdown() {
   if (!device_) return;
   SDL_WaitForGPUIdle(device_);
+  for (AsyncCaptureBatch& batch : async_capture_batches_) {
+    for (AsyncCapture& item : batch.captures)
+      if (item.buffer) SDL_ReleaseGPUTransferBuffer(device_, item.buffer);
+    if (batch.fence) SDL_ReleaseGPUFence(device_, batch.fence);
+  }
+  async_capture_batches_.clear();
+  async_capture_requests_.clear();
   release_queued(~0ull, ~size_t{0});
   if (upload_cmd_) SDL_CancelGPUCommandBuffer(upload_cmd_);
   upload_cmd_ = nullptr;

@@ -1538,7 +1538,7 @@ void BattleView::auto_pick_heuristic() {
     int best = active_pc_;
     for (int i = 0; i < battle::kPcSlots; ++i)
       if (can_act(i) && bunit(i).stamina > bunit(best).stamina) best = i;
-    active_pc_ = best;
+    assign_active_pc(best);
     auto_pc_ = best;
     auto_step_ = 0;
   }
@@ -1610,6 +1610,8 @@ void BattleView::hit_box_input(bool ok, bool cancel, int vdir, int hit_pass) {
   const battle::Unit& unit = bunit(active_pc_);
   const bool run_up = ui_ == Ui::Wait && engage_arrive_;
   const bool hit_running = (ui_ == Ui::Wait && !run_up) || !hit_queue_.empty();
+  if (companion_row_ >= 0) chain_cursor_ = std::min(companion_row_, 3);
+  companion_row_ = -1;
   chain_cursor_ = ((chain_cursor_ + vdir) % 4 + 4) % 4;
   if (vdir != 0) audio_.play_menu(1);
   if (cancel || hit_pass != 0) {
@@ -1668,7 +1670,9 @@ void BattleView::handle_input(const platform::Input& in) {
   if (desc_.enabled) scroll_keys_.poll(in);
   using platform::Action;
   auto act = [&](Action action) { return platform::action_pressed(in, action); };
-  const bool ok = act(Action::Ok) || pad(SDL_GAMEPAD_BUTTON_SOUTH);
+  const bool companion_tap = std::exchange(companion_ok_, false);
+  if (!companion_tap) companion_row_ = -1;
+  const bool ok = act(Action::Ok) || pad(SDL_GAMEPAD_BUTTON_SOUTH) || companion_tap;
   const bool cancel = act(Action::Cancel) || pad(SDL_GAMEPAD_BUTTON_EAST);
   const bool up = act(Action::Up) || pad(SDL_GAMEPAD_BUTTON_DPAD_UP);
   const bool down = act(Action::Down) || pad(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
@@ -1724,7 +1728,7 @@ void BattleView::handle_input(const platform::Input& in) {
     const bool blocked = ui_ == Ui::Top && battle::is_pc_slot(active_pc_) &&
                          (!bunit(active_pc_).alive() || (bunit(active_pc_).lo & battle::st::kCannotMenuLo) != 0);
     const int from = blocked ? active_pc_ : last_actor_;
-    active_pc_ = next_pc_after(from);
+    assign_active_pc(next_pc_after(from));
     if (blocked) start_idle(active_pc_ >= 0 ? active_pc_ : from, true);
     if (active_pc_ < 0) {
       // While the menu is disabled (nobody can act) the chime is armed ...
@@ -1797,7 +1801,7 @@ void BattleView::handle_input(const platform::Input& in) {
             }
           }
       }
-      active_pc_ = pc;
+      assign_active_pc(pc);
       pending_cmd_.actor = pc;
       for (int cell = 0; cell < data::kGridCells && pick < 0; ++cell)
         if (element_usable(pc, cell)) pick = cell;
@@ -1883,6 +1887,8 @@ void BattleView::handle_input(const platform::Input& in) {
       const int rows = battle_->swap_enabled() || versus_ ? 5 : 4;
       // A cursor remembered on the Swap row of a fight that has none.
       if (top_cursor_ >= rows) top_cursor_ = 0;
+      if (companion_row_ >= 0) top_cursor_ = std::min(companion_row_, rows - 1);
+      companion_row_ = -1;
       step(top_cursor_, rows, vdir);
       // Menu SFX 1 is the cursor tick.
       if (vdir != 0) audio_.play_menu(1);
@@ -3131,4 +3137,233 @@ void BattleView::build_result_ui() {
   }
 }
 
+// ------------------------------------------------------------------------------------------------------ companion menu
+// What the command menu shows for the CrossWalk companion (read-only; every field mirrors the draw code above).
+BattleView::CompanionMenu BattleView::companion_menu() const {
+  CompanionMenu out;
+  if (!battle_ || tables_ == nullptr || active_pc_ < 0 || active_pc_ >= battle::kPcSlots) return out;
+  const battle::Unit& unit = bunit(active_pc_);
+  out.pc = active_pc_;
+  const size_t nel = tables_->elements.size();
+  const bool any_element = elem_open_level(unit, nel) >= 0;
+  const bool swap_dim = battle_->swap_candidates(active_pc_).empty();
+  auto mode_name = [](Tgt mode) -> const char* {
+    switch (mode) {
+      case Tgt::EnemyAll: return "enemy_all";
+      case Tgt::Ally: return "ally";
+      case Tgt::AllyAll: return "ally_all";
+      case Tgt::Self: return "self";
+      default: return "enemy";
+    }
+  };
+  auto cell_mode = [&](int cell) -> std::string {
+    const int id = cell_element(active_pc_, cell);
+    if (id <= 0 || static_cast<size_t>(id) >= nel) return std::string();
+    const battle::TargetSpec ts = battle::target_spec(tables_->elements[static_cast<size_t>(id)]);
+    if (ts.self_only) return "self";
+    // Both-sides rings are not party-only, so target_mode() reports Enemy. Publish the
+    // opening side so companion highlight and tap-cast follow Cure / Heal / Turn.
+    if (ts.party && ts.enemies) {
+      if (ts.all) return "both_all";
+      return ts.party_first ? "ally" : "enemy";
+    }
+    return mode_name(target_mode(cell));
+  };
+  auto fill_top_rows = [&]() {
+    const bool five = battle_->swap_enabled() || versus_;
+    const int rows = five ? 5 : 4;
+    for (int k = 0; k < rows; ++k) {
+      const int command = top_row_command(k, five, versus_);
+      static const char* kNames[6] = {"attack", "element", "defend", "run", "swap", "end_turn"};
+      out.rows.push_back(kNames[std::clamp(command, 0, 5)]);
+      bool dim = false;
+      if (command == 0) dim = unit.stamina == 0;
+      else if (command == 1) dim = !any_element || unit.gauge < 0 || unit.stamina == 0;
+      else if (command == kSwapCommand) dim = swap_dim;
+      out.row_dim.push_back(dim ? 1 : 0);
+    }
+  };
+  if (hit_box_shown()) {
+    out.state = "hit";
+    out.cursor = chain_cursor_;
+#ifdef OC_FEATURE_HIT_MENU_EXTRAS
+    out.hit_rows = chain_rows();
+#else
+    out.hit_rows = 4;
+#endif
+    const bool fatigued = (unit.lo & battle::st::kFatigued) != 0;
+    static const int kThr[3] = {12, 25, 37};
+    for (int k = 0; k < 3; ++k) {
+      out.hit_pct[k] = hit_chance_shown_for(active_pc_, engaged_target_, k);
+      const int pts = std::clamp(unit.stamina / 10, 0, 7);
+      out.hit_dim[k] = (fatigued ? unit.stamina < kThr[k] : (k + 1) > pts) ? 1 : 0;
+      out.hit_yellow[k] = !out.hit_dim[k] && (fatigued ? unit.stamina < kThr[k] + 12 : (k + 1) == pts) ? 1 : 0;
+    }
+    out.hit_element_dim = !any_element || unit.gauge < 0 || unit.stamina == 0;
+    out.hit_swap_dim = swap_dim;
+    out.target = engaged_target_;
+    out.hit_meter_picks = meter_picks_;
+    out.hit_meter_done = meter_done_;
+    return out;
+  }
+  // Keep publishing the pick meter while bars linger after HIT% (empty otherwise).
+  if (!meter_picks_.empty()) {
+    out.hit_meter_picks = meter_picks_;
+    out.hit_meter_done = meter_done_;
+  }
+  switch (ui_) {
+    case Ui::Top:
+      if (!menu_live()) return out;
+      out.state = "top";
+      out.cursor = top_cursor_;
+      fill_top_rows();
+      break;
+    case Ui::Target:
+      out.state = "target";
+      out.cursor = top_cursor_;
+      fill_top_rows();
+      out.pending = pending_cmd_.kind == battle::Command::Kind::Element ? "element" : "attack";
+      out.pending_cell = pending_cmd_.cell;
+      out.target_mode = mode_name(tgt_mode_);
+      if (pending_cmd_.kind == battle::Command::Kind::Element && pending_cmd_.cell >= 0) {
+        const std::string special = cell_mode(pending_cmd_.cell);
+        if (special == "self" || special == "both_all") out.target_mode = special;
+      }
+      out.targets = targets_;
+      if (!targets_.empty()) out.target = targets_[static_cast<size_t>(std::clamp(target_cursor_, 0, static_cast<int>(targets_.size()) - 1))];
+      // Both-sides single target: name the side the cursor is on so friendly cards light.
+      if (pending_cmd_.kind == battle::Command::Kind::Element && pending_cmd_.cell >= 0 && out.target >= 0) {
+        const int eid = cell_element(pending_cmd_.actor, pending_cmd_.cell);
+        if (eid > 0 && static_cast<size_t>(eid) < nel) {
+          const battle::TargetSpec ts = battle::target_spec(tables_->elements[static_cast<size_t>(eid)]);
+          if (ts.party && ts.enemies && !ts.all && !ts.self_only)
+            out.target_mode = out.target < battle::kPcSlots ? "ally" : "enemy";
+        }
+      }
+      break;
+    case Ui::Element:
+      out.state = "element";
+      out.cursor = cell_;
+      out.cell_modes.reserve(static_cast<size_t>(data::kGridRows * data::kGridCols));
+      for (int cell = 0; cell < data::kGridRows * data::kGridCols; ++cell) out.cell_modes.push_back(cell_mode(cell));
+      break;
+    case Ui::Swap: {
+      out.state = "swap";
+      out.swap_cursor = swap_cur_;
+      for (const int char_id : swap_list_) {
+        const auto& bench = battle_->bench();
+        const auto member = std::find_if(bench.begin(), bench.end(), [&](const battle::PartyMember& entry) { return entry.char_id == char_id; });
+        if (member == bench.end()) continue;
+        CompanionSwapEntry entry;
+        entry.char_id = char_id;
+        entry.name = member->name;
+        entry.hp = member->hp;
+        entry.max_hp = member->stat[0];
+        entry.colour_index = data::colour_index_of_bit(static_cast<u8>(member->innate & 0xFC));
+        out.swap.push_back(std::move(entry));
+      }
+      break;
+    }
+    default:
+      break;
+  }
+  return out;
+}
+
+BattleView::CompanionCast BattleView::companion_cast() const {
+  CompanionCast out;
+  if (!battle_ || !tables_) return out;
+  // Match the in-game top-left cast plate window: Cast / Release of an Element (party or enemy tech).
+  if (act_.phase != Act::Phase::Cast && act_.phase != Act::Phase::Release) return out;
+  // Prefer the live action event (same source as the HUD cast header) so enemy techs fire too.
+  // Fall back to last Element command for party allocate casts.
+  int id = -1;
+  int actor = act_.actor;
+  if (!act_.ev.empty() && act_.ev.front().kind == battle::ActionEvent::Kind::Element) {
+    id = act_.ev.front().element;
+    if (act_.ev.front().actor >= 0) actor = act_.ev.front().actor;
+  } else if (last_kind_ == battle::Command::Kind::Element) {
+    id = last_element_id_;
+    actor = last_actor_;
+    if (id <= 0 && last_actor_ >= 0 && last_actor_ < battle::kUnits && last_cell_ >= 0) {
+      id = cell_element(last_actor_, last_cell_);
+    }
+  }
+  if (id <= 0 || id >= static_cast<int>(tables_->elements.size())) return out;
+  // Death / form-change / boss dives (byte0 bit 0x80) skip the in-game header — same for companion.
+  const auto& elem = tables_->elements[static_cast<size_t>(id)];
+  if (elem.b(0) & 0x80) return out;
+  out.active = true;
+  out.element_id = id;
+  out.enemy = actor >= battle::kPcSlots;
+  out.colour_index = data::colour_index_of_bit(elem.colour_bit());
+  // Name from game tables (sysmes path is non-const; tables_->element_name is the same English string).
+  out.name = tables_->element_name(id);
+  if (out.name.empty()) out.name = '#' + std::to_string(id);
+  auto lower = [](std::string text) {
+    for (char& ch : text) if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch - 'A' + 'a');
+    return text;
+  };
+  // Classify by element colour first, then by name.
+  const std::string name = lower(out.name);
+  auto has = [&](const char* tok) { return name.find(tok) != std::string::npos; };
+  const int ci = out.colour_index;
+  // white
+  if (ci == 1) {
+    if (has("photon")) out.fx = "photon";
+    else if (has("meteor") || has("ultranova")) out.fx = "meteor";
+    else out.fx = "white";
+  } else if (ci == 5) {  // blue
+    if (has("aqua") || has("water") || has("deluge") || has("flood") || has("tide")) out.fx = "aqua";
+    else if (has("ice") || has("freeze") || has("blizzard") || has("frost") || has("iceberg")) out.fx = "ice";
+    else out.fx = "blue";
+  } else if (ci == 3) {  // red
+    if (has("magma") || has("lava") || has("volcano")) out.fx = "lava";
+    else out.fx = "fire";
+  } else if (ci == 4) {  // yellow
+    out.fx = (has("electro") || has("thunder") || has("jolt") || has("volt") || has("thunda")) ? "electricity" : "stone";
+  } else if (ci == 0) {  // green
+    out.fx = "green-wind";
+  } else if (ci == 2) {  // black
+    out.fx = (has("gravity") || has("freefall") || has("black hole")) ? "gravity" : "hell";
+  } else {
+    out.fx = "generic";
+  }
+  return out;
+}
+
+bool BattleView::companion_back() {
+  // Same path as the pad's Cancel / B: leave the open menu; the companion follows the resulting state.
+  if (ui_ == Ui::Element) {
+    audio_.play_menu(6);
+    end_camera_tasks();
+    ui_ = engaged_ ? Ui::Chain : Ui::Top;
+    return true;
+  }
+  if (ui_ == Ui::Swap) {
+    audio_.play_menu(6);
+    ui_ = Ui::Top;
+    return true;
+  }
+  if (ui_ == Ui::Dopple) {
+    audio_.play_menu(6);
+    ui_ = Ui::Element;
+    return true;
+  }
+  if (ui_ == Ui::Target) {
+    audio_.play_menu(6);
+    hdr_on_ = false;
+    ui_ = pending_cmd_.kind == battle::Command::Kind::Element ? Ui::Element : Ui::Top;
+    pending_cmd_.chain.clear();
+    return true;
+  }
+  if (hit_box_shown()) {
+    const bool run_up = ui_ == Ui::Wait && engage_arrive_;
+    const bool hit_running = (ui_ == Ui::Wait && !run_up) || !hit_queue_.empty();
+    if (hit_running) return false;
+    leave_hit_menu(0);
+    return true;
+  }
+  return false;
+}
 }  // namespace oc::game

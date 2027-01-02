@@ -78,6 +78,7 @@ void App::give_music_back() {
 void App::end_theatre() {
   movie_player.close();
   movie_open = theatre_open = false;
+  astral_end_live();
   ctx.set_clear_color(0.08f, 0.09f, 0.14f);
   give_music_back();
   log::info("extras: theatre movie finished");

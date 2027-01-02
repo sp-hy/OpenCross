@@ -343,6 +343,43 @@ void BattleView::draw_scene(const render::Frame& frame, const render::Letterbox&
   fx_tint_draw(frame, lb);
 }
 
+bool BattleView::companion_snapshot_ready() const {
+  if (!scene_visible() || rde_hand_) return false;
+  if (ui_ == Ui::Intro)
+    for (const bool unplaced : unplaced_)
+      if (unplaced) return false;
+  return true;
+}
+
+void BattleView::draw_companion_snapshot(const render::Frame& frame) {
+  if (!scene_visible()) return;
+  const std::optional<CamPose> saved_pose = control_pose_;
+  const bool saved_hide = hide_units_;
+  const int saved_white = white_ticks_;
+  const BattleCamera* saved_draw_camera = draw_camera_;
+  const Cam saved_cam = cam_;
+  const bool saved_particles = fx_particle_pass_;
+
+  CamPose pose = camera_.pose(1.0f);
+  (void)companion_zen0_pose(pose);
+  control_pose_ = pose;
+  hide_units_ = false;
+  white_ticks_ = -1;
+  draw_camera_ = nullptr;
+  fx_particle_pass_ = false;
+  collect_shadow_casters();
+  cast_shadow_pass(frame);
+  draw_scene_3d(frame, picture(static_cast<float>(frame.extent.width), static_cast<float>(frame.extent.height)), true);
+
+  control_pose_ = saved_pose;
+  hide_units_ = saved_hide;
+  white_ticks_ = saved_white;
+  draw_camera_ = saved_draw_camera;
+  cam_ = saved_cam;
+  fx_particle_pass_ = saved_particles;
+  camera_.clear_free_pose();
+}
+
 void BattleView::draw_scene_3d(const render::Frame& frame, const render::Letterbox& lb, bool sprites_resume) {
   // The 320 x 224 draw area (widescreen: its visible columns lb.x0 .. lb.x0 + lb.w), clamped to the frame.
   const float fw = static_cast<float>(frame.extent.width), fh = static_cast<float>(frame.extent.height);
