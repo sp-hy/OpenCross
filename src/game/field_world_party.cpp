@@ -594,6 +594,44 @@ void FieldWorld::for_char_targets(int ref, const std::function<void(save::SaveCh
 void FieldWorld::heal_group(int ref) {
   for_char_targets(ref, [](save::SaveChar& character) { character.cur_hp = character.max_hp; });
 }
+// Save Points Heal: the save point heals every recruited character; when anyone was hurt the heal sound rings and each healed party
+// member gets a counter (placed over its model by place_heal_labels, drawn by the host).
+void FieldWorld::save_point_touched() {
+  int total = 0;
+  heal_pops_.clear();
+  for (const int id : gs_->roster()) {
+    if (!gs_->slot.is_character(id)) continue;
+    save::SaveChar& character = gs_->slot.chars[static_cast<size_t>(id)];
+    const int missing = std::max(0, static_cast<int>(character.max_hp) - static_cast<int>(character.cur_hp));
+    character.cur_hp = character.max_hp;
+    if (missing <= 0) continue;
+    total += missing;
+    for (size_t slot = 0; slot < party_chars_.size(); ++slot)
+      if (party_chars_[slot] == id) heal_pops_.push_back({static_cast<int>(slot), missing, 0});
+  }
+  log::info("field: save point touched: roster healed ({} HP)", total);
+  if (total > 0) play_heal_sound();
+}
+
+void FieldWorld::advance_heal_pops(int ticks) {
+  for (HealPop& pop : heal_pops_) pop.age += ticks;
+  heal_pops_.erase(std::remove_if(heal_pops_.begin(), heal_pops_.end(), [](const HealPop& pop) { return pop.age > kHealPopTicks; }), heal_pops_.end());
+  if (heal_pops_.empty()) heal_labels_.clear();
+}
+
+void FieldWorld::place_heal_labels(float alpha) {
+  heal_labels_.clear();
+  if (heal_pops_.empty()) return;
+  float scroll_x = 0, scroll_y = 0;
+  view_.scroll_at(alpha, scroll_x, scroll_y);
+  for (const HealPop& pop : heal_pops_) {
+    if (pop.slot < 0 || pop.slot >= static_cast<int>(party_ent_.size())) continue;
+    const int ent = party_ent_[static_cast<size_t>(pop.slot)];
+    if (!valid_ent(ent) || !ents_[static_cast<size_t>(ent)].placed) continue;
+    float x = 0, y = 0;
+    if (label_point(ents_[static_cast<size_t>(ent)].actor, alpha, scroll_x, scroll_y, x, y)) heal_labels_.push_back({x, y, pop.amount, pop.age});
+  }
+}
 // FE 3D: status word |= mask (inflict: 1 poison, 8 burn, 0x10 sprain, 0x20 flu); FE 3E:
 // status &= ~(mask & 0xFF) (cure). The save keeps the low byte; higher bits of an inflicted mask are not stored.
 void FieldWorld::change_status(int ref, int mask, bool set) {

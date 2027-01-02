@@ -56,6 +56,24 @@ void App::apply_audio_config() {
   if (voice_player) voice_player->set_enabled(config.voices);
 }
 
+// Only the toggled feature changes now; Mods tab edits still wait for a restart.
+void App::refresh_feature(int id) {
+  const std::vector<features::ModInput> inputs = with_mods() ? mods.feature_inputs() : std::vector<features::ModInput>{};
+  const features::Resolved now = features::resolve(inputs, config.features);
+  features.values[id] = now.values.at(id);
+  features.sources[id] = now.sources.at(id);
+}
+
+void App::set_feature_value(int id, const char* key, int value) {
+  const features::Feature* feature = features::find(features::table(), id);
+  if (!feature || !feature->section || !*feature->section) return;
+  const std::string name = std::string(feature->section) + "." + key;
+  const auto entry = std::find_if(config.features.begin(), config.features.end(), [&](const auto& each) { return each.first == name; });
+  if (entry != config.features.end()) entry->second = std::to_string(value);
+  else config.features.emplace_back(name, std::to_string(value));
+  refresh_feature(id);
+}
+
 // Art mode switch (F6, the Esc options overlay, route `art`): a pure rendering swap everywhere. Nothing is reloaded or
 // restarted - field room (title room included), battle, results, menus, shops - each part only rebuilds its art for the new mode.
 // Modded = HD art + the mod overlay: the VFS is re-pointed (hd mode + overlay) and HD <-> Modded / mod list edits force the same swap.
@@ -182,6 +200,18 @@ void App::handle_script_menu(const game::FieldWorld::MenuRequest& rq) {
   switch (rq.kind) {
     case MenuKind::MainMenu:
       if (menu_ok) {
+        // Enhanced Save Points: a save point's menu is the small Save / Load / Tele-Porter window.
+        const bool save_point = world.take_save_point_touch();
+        if (save_point && features.enabled(features::kEnhancedSavePoints) && world.can_save()) {
+          const ui::GameState& gs = world.game_state();
+          save_popup.open(platform::art_is_hd(config.art_mode), gs.option(ui::opt::kCustomWindow) ? gs.skin : 0, lang,
+                          party_ok && gs.has_key_item(1));
+          save_popup_open = save_popup.active();
+          if (save_popup_open) {
+            log::info("save point: popup opened");
+            return;
+          }
+        }
         open_main_menu(true);
         return;
       }
@@ -291,6 +321,42 @@ void App::handle_script_menu(const game::FieldWorld::MenuRequest& rq) {
 }
 
 // Applies what the flow asked for (New Game / Continue load a room, settings, quit).
+// Enhanced Save Points: the field waits on the popup; its choices open the same screens the pause menu holds.
+void App::step_save_popup(const platform::Input& in, double dt, int ticks) {
+  using Choice = ui::SavePointPopup::Choice;
+  const int dy = (platform::action_pressed(in, platform::Action::Down) || (in.pad_connected && in.pad_pressed[SDL_GAMEPAD_BUTTON_DPAD_DOWN])) -
+                 (platform::action_pressed(in, platform::Action::Up) || (in.pad_connected && in.pad_pressed[SDL_GAMEPAD_BUTTON_DPAD_UP]));
+  const bool cancel = platform::action_pressed(in, platform::Action::Cancel) || in.key_pressed[SDL_SCANCODE_ESCAPE] ||
+                      (in.pad_connected && in.pad_pressed[SDL_GAMEPAD_BUTTON_EAST]);
+  if (const int sfx = save_popup.input(dy, confirm_edge(in), cancel)) ui_sfx(sfx);
+  save_popup.update(static_cast<float>(dt));
+  if (world_ok) world.advance_heal_pops(ticks);
+  const Choice choice = save_popup.take_choice();
+  if (choice == Choice::None) return;
+  save_popup_open = false;
+  switch (choice) {
+    case Choice::Save:
+    case Choice::Load:
+      if (debug_tools.saving_disabled() && choice == Choice::Save) ui.toast("Debug tools were used this session");
+      world.capture_state();
+      world.fade_screen_sounds(true);
+      menu.open_save_list(flow.game_state(), choice == Choice::Load);
+      menu_from_script = true;
+      break;
+    case Choice::TelePorter: {
+      game::FieldWorld::MenuRequest rq;
+      rq.kind = script::MenuKind::PartyScreen;
+      handle_script_menu(rq);
+      break;
+    }
+    default:
+      world.menu_closed();
+      world.fade_screen_sounds(false);
+      world.lock_input(kScreenInputLock, kMenuButtonWait);
+      break;
+  }
+}
+
 void App::apply_flow_action(const game::FlowAction& flow_action) {
   game::FlowAction action = flow_action;
   // New Game goes where the title script's jump says (game_flow.h: #22 #0 as shipped), so a mod's title script can start elsewhere.
@@ -711,6 +777,10 @@ void App::advance(const platform::Input& raw, double dt, int ticks) {
     }
     return;
   }
+  if (save_popup_open) {
+    step_save_popup(in, dt, ticks);
+    return;
+  }
   // The Grand Slam picker owns the input until the picks are written; they are the party of the monster-party battle that follows.
   if (monster_picker_ok && monster_picker.active()) {
     if (const int sfx = monster_picker.update(in, static_cast<float>(dt))) ui_sfx(sfx);
@@ -818,6 +888,7 @@ void App::advance(const platform::Input& raw, double dt, int ticks) {
   // The field loop: its own ticks under fast / slow mode, drawn at their interpolation.
   apply_loop_speed(loop_speed.on ? loop_speed.field_factor : 1.0f, true);
   if (loop_speed.on) step.alpha = loop_speed.field.alpha;
+  world.set_save_point_heal(features.enabled(features::kSavePointsHeal));
   world.update(in, loop_speed.on ? loop_speed.field.ticks : ticks);
   // A room change that could not enter its room leaves nothing to play in: back to the title, as a failed game-over room load does.
   if (world.take_room_lost()) {

@@ -416,11 +416,12 @@ void MainMenu::open_limited(GameState& state) {
   impl.limited = true;
   if (!impl.main_row_open(impl.main_cur)) impl.main_cur = 1;
 }
-void MainMenu::open_save_list(GameState& state) {
+void MainMenu::open_save_list(GameState& state, bool load) {
   Impl& impl = *impl_;
   impl.open(state, true);
   impl.show(MenuScreen::Save);
   impl.save_only = true;
+  impl.load_mode = load;
   impl.save_phase = 2;
   impl.save_card = impl.page && !impl.page->empty() ? 0 : 1;
 }

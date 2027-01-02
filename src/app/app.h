@@ -93,6 +93,7 @@
 #include "ui/monster_pick_screen.h"
 #include "ui/party_screen.h"
 #include "ui/retry_prompt.h"
+#include "ui/save_point_popup.h"
 #include "ui/feature_icons.h"
 #include "ui/pause_screen.h"
 #include "ui/world_name.h"
@@ -215,6 +216,10 @@ class App {
   // ---- app_sim.cpp ------------------------------------------------------------------------------------------------------------
   static bool confirm_edge(const platform::Input& in);
   void apply_audio_config();
+  // Re-resolve one [Features] feature so a change on its settings tab takes effect at once.
+  void refresh_feature(int id);
+  void set_feature_value(int id, const char* key, int value);
+  void draw_menu_features(features::Menu menu);
   void apply_art_mode();
   void install_mod_rooms_and_text();
   void end_movie();
@@ -743,6 +748,9 @@ class App {
   bool pause_ok = false;
   // The choice after a wipe (Retry battle).
   ui::RetryPrompt retry_prompt;
+  ui::SavePointPopup save_popup;
+  bool save_popup_open = false;
+  void step_save_popup(const platform::Input& in, double dt, int ticks);
   // RDE's feature icons and the hotkeys / pad buttons of its play-time toggles.
   ui::FeatureIcons feature_icons;
   bool feature_icons_ok = false;

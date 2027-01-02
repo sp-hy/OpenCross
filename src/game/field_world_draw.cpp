@@ -535,6 +535,7 @@ void FieldWorld::draw_actors(render::MeshPipeline& meshes, const render::Frame& 
     }
   }
   if (wet != Wet::WetOnly && remote_options_.labels) place_local_label(alpha);
+  if (wet != Wet::WetOnly) place_heal_labels(alpha);
   if (wet != Wet::WetOnly && !remote_.empty()) draw_remote_actors(meshes, frame, alpha, scissor, view_proj, view, water_bias, begun);
   if (begun) meshes.end();
 }

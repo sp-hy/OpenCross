@@ -664,6 +664,7 @@ OptionsChange ImGuiLayer::qol_tab(platform::Config& cfg) {
       qol_interface_rows();
       end_rows();
     }
+    if (qol_feature_rows) qol_feature_rows();
   };
   two_columns([&] { sec_battle(); sec_field(); }, [&] { sec_menus(); sec_interface(); });
   return change;

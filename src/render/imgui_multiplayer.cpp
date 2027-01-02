@@ -904,6 +904,26 @@ void MultiplayerUi::start_versus(net::PvpStart start, double now) {
   versus_end_ = now + kVersusSeconds;
 }
 
+void MultiplayerUi::draw_heal_counter(float x, float y, int amount, int age, int life, ImFont* font) {
+  ImDrawList* list = ImGui::GetBackgroundDrawList();
+  ImGui::PushFont(font);
+  const float scale = std::max(0.5f, ImGui::GetIO().DisplaySize.y / 960.0f);
+  const float size = ImGui::GetFontSize() * 2.3f * std::max(1.0f, scale);
+  ImFont* current = ImGui::GetFont();
+  const float progress = static_cast<float>(age) / static_cast<float>(std::max(life, 1));
+  const float rise = (1.0f - std::pow(1.0f - std::min(progress * 1.6f, 1.0f), 2.0f)) * 46.0f * scale;
+  const float fade = progress < 0.7f ? 1.0f : std::max(0.0f, 1.0f - (progress - 0.7f) / 0.3f);
+  const std::string text = std::format("+{}", amount);
+  const ImVec2 text_size = current->CalcTextSizeA(size, FLT_MAX, 0.0f, text.c_str());
+  const ImVec2 at(x - text_size.x * 0.5f, y - rise - text_size.y);
+  const int a = static_cast<int>(255.0f * fade);
+  const float edge = std::max(1.0f, size * 0.07f);
+  for (const ImVec2 offset : {ImVec2(-edge, 0), ImVec2(edge, 0), ImVec2(0, -edge), ImVec2(0, edge)})
+    list->AddText(current, size, ImVec2(at.x + offset.x, at.y + offset.y), IM_COL32(0, 40, 10, a), text.c_str());
+  list->AddText(current, size, at, IM_COL32(110, 255, 140, a), text.c_str());
+  ImGui::PopFont();
+}
+
 void MultiplayerUi::draw_turn_banner(const std::string& text, bool own, ImFont* font) {
   if (text.empty()) return;
   const ImGuiIO& io = ImGui::GetIO();
