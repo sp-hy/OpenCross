@@ -19,6 +19,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "battle/battle.h"
 #include "data/tables.h"
@@ -83,6 +84,13 @@ class BattleResults {
   // After done(): the party HP to write back, per party slot (-1 = no member). Includes the growth's HP gain and the heal menu; 0 for a
   // KO'd member (the write-back raises it to 1). Returns false (and clears) when no results screen ran since the last call.
   bool take_final_hp(std::array<int, battle::kPcSlots>& hp);
+  // Healing consumables in stock (element id, copies) for the heal menu's second choice. Set before open(), in stock order.
+  struct StockHeal {
+    int id = 0, qty = 0;
+  };
+  void set_stock(std::vector<StockHeal> stock);
+  // After done(): the stock copies the heal menu used, and clears them.
+  std::vector<StockHeal> take_stock_used();
   // Test hook: the heal menu's state (route assertions): -1 not offered, else the cursor (0 heal, 1 heal + stock, 2 do not heal).
   int heal_cursor() const;
 

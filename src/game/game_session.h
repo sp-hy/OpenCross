@@ -66,6 +66,14 @@ BattleSetup battle_setup(const data::GameTables& tables, const ui::GameState& gs
 // `progress` (optional) receives the growth progress counter after the battle.
 BattleSummary apply_battle_result(ui::GameState& gs, const data::GameTables& tables, const battle::Battle& finished_battle, int* progress = nullptr);
 
+// Healing consumable: menu_pg usable and healing, a consumable stack, heal tier below 3.
+bool healing_consumable(const ui::GameState& gs, int id);
+// Before the results heal menu: each party member's equipped healing consumables move into the element stock. The stack stays on the grid at 0 copies.
+// A bench member keeps theirs. Copies the stock cannot take stay equipped.
+void move_party_healing_consumables_to_stock(ui::GameState& gs, battle::Battle& fight);
+// Healing consumables in stock, in stock-slot order. Each entry is element id and copies.
+std::vector<std::pair<int, int>> results_healing_stock(const ui::GameState& gs);
+
 // The last step of a fight, after the results screen has written its HP: when Pip's record form differs from `form_before` (his form
 // when the fight began) and both are forms 0x2B..0x30, a 99-star game gives him the new form's Lv 99 stats and its full grid
 // (newgame::pip_form_stats / pip_form_unlocks).

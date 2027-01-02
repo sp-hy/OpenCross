@@ -399,6 +399,50 @@ bool keep_swapped_lineup(ui::GameState& gs, const battle::Battle& finished_battl
   return true;
 }
 
+bool healing_consumable(const ui::GameState& gs, int id) {
+  if (!gs.rules || id <= 0) return false;
+  const ui::PgRow* pg = gs.rules->pg_row(id);
+  return pg && pg->usable() && pg->heals() && pg->heal_size() < 3 && (pg->raw[0xA] & 0x40) != 0;
+}
+
+void move_party_healing_consumables_to_stock(ui::GameState& gs, battle::Battle& fight) {
+  if (!gs.rules || fight.monster_party()) return;
+  for (battle::PartyMember& member : fight.party_mut()) {
+    if (!gs.slot.is_character(member.char_id)) continue;
+    save::SaveChar& save_char = gs.slot.chars[static_cast<size_t>(member.char_id)];
+    for (size_t cell = 0; cell < member.cells.size(); ++cell) {
+      const int id = member.cells[cell] & 0x3FFF;
+      if (!healing_consumable(gs, id)) continue;
+      const bool stack = member.stack[cell] || gs.rules->el_stack(id);
+      const int copies = stack ? static_cast<int>(member.qty[cell]) : 1;
+      if (copies <= 0) continue;
+      int moved = 0;
+      while (moved < copies && gs.add_element(id)) ++moved;
+      if (moved <= 0) continue;
+      const int left = copies - moved;
+      const int saved = gs.cell_index(member.char_id, static_cast<int>(cell) / ui::GameState::kCols, static_cast<int>(cell) % ui::GameState::kCols);
+      if (left == 0) {
+        // The stack stays on the grid at 0 copies. After the fight, restock returns any copies the heal did not use.
+        member.qty[cell] = 0;
+        if (saved >= 0) save_char.equipped_qty[static_cast<size_t>(saved)] = 0;
+      } else {
+        member.qty[cell] = static_cast<u8>(left);
+        if (saved >= 0) save_char.equipped_qty[static_cast<size_t>(saved)] = static_cast<u8>(left);
+      }
+    }
+  }
+}
+
+std::vector<std::pair<int, int>> results_healing_stock(const ui::GameState& gs) {
+  std::vector<std::pair<int, int>> out;
+  if (!gs.rules) return out;
+  for (const int index : gs.usable_elements()) {
+    const save::ItemStack& stack = gs.slot.elements[static_cast<size_t>(index)];
+    if (healing_consumable(gs, stack.id)) out.push_back({static_cast<int>(stack.id), static_cast<int>(stack.qty)});
+  }
+  return out;
+}
+
 bool wipe_ends_game(battle::Outcome outcome, int battle_flags) { return outcome == battle::Outcome::Wiped && !(battle_flags & 2); }
 
 BattleSnapshot take_battle_snapshot(const ui::GameState& gs, std::span<const u16> vars) {
